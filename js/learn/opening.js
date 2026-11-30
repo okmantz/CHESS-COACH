@@ -79,7 +79,7 @@ export function openingCourse(root, ctx, course, back) {
     // DRILL covers EVERY variation: a queue of all lines, weakest first, each drilled once per round
     const queue = mode === 'drill' ? course.lines.map((_, i) => i).sort((a, b) => { const A = lineStats(course.id, a), B = lineStats(course.id, b); return (A.ok - B.ok) || ((A.last || 0) - (B.last || 0)) || Math.random() - 0.5; }) : [];
     let qi = 0; const roundResults = [];
-    const board = new Board(h('div'), { orientation: learnerSide, coords: settings.coords, legalDots: settings.legalDots, animate: settings.animations, autoQueen: true, interactive: mode !== 'watch' && mode !== 'learn',
+    const board = new Board(h('div'), { orientation: learnerSide, coords: settings.coords, legalDots: settings.legalDots, animate: settings.animations, autoQueen: true, interactive: mode !== 'watch',
       canSelect: (sq) => !locked && chess.get(sq) && chess.get(sq).color === chess.turn(),
       legalTargets: (sq) => legalTargetsFor(chess, sq), onMove: (m) => userMove(m) });
     const say = h('div');
@@ -99,11 +99,10 @@ export function openingCourse(root, ctx, course, back) {
     const playSan = (san) => { const m = chess.move(san); playForMove(m, chess.inCheck()); show(m); return m; };
     const moveLabel = (n) => { const ply = n.ply; return `${Math.ceil(ply / 2)}${ply % 2 ? '.' : '…'} ${n.san}`; };
 
-    /* ---------------- WATCH / LEARN ---------------- */
-    // Learn is the ChessReps-style pass: same step-through as Watch, but it opens with the
-    // line's plan, frames every move as "Your move" / "Their reply" with the idea behind it,
-    // and ends by handing you straight into Practice (or the next line to Learn).
-    if (mode === 'watch' || mode === 'learn') {
+    /* ---------------- WATCH ---------------- */
+    // Watch is passive playback: the coach steps through the line and explains each move.
+    // (Learn is guided play and lives with the interactive modes below.)
+    if (mode === 'watch') {
       let i = 0, timer = null, auto = false;
       const prev = h('button.btn', { onclick: () => step(-1) }, icon('left', 18)), next = h('button.btn.primary.grow', { onclick: () => step(1) }, 'Next move', icon('right', 18));
       const autoBtn = h('button.btn', { onclick: () => toggleAuto() }, icon('play', 16), 'Auto');
@@ -130,8 +129,7 @@ export function openingCourse(root, ctx, course, back) {
         const mv = lineMoves[i];
         const m = playSan(mv.san); i++;
         const mine = isLearnerPly(course, i);
-        if (mode === 'learn') bubble(`${mine ? 'Your move' : 'Their reply'}: ${moveLabel({ ply: i, san: mv.san })}${mv.note ? ' — the idea: ' + mv.note : ''}`, mine ? 'good' : '');
-        else bubble(`${mine ? 'You' : 'Opponent'} play ${moveLabel({ ply: i, san: mv.san })}${mv.note ? ' — ' + mv.note : '.'}`, mine ? 'good' : '');
+        bubble(`${mine ? 'You' : 'Opponent'} play ${moveLabel({ ply: i, san: mv.san })}${mv.note ? ' — ' + mv.note : '.'}`, mine ? 'good' : '');
         update();
         if (i >= lineMoves.length) { finishWatch(); }
       }
@@ -139,40 +137,33 @@ export function openingCourse(root, ctx, course, back) {
         const plan = course.lines[lineIdx].plan || PLANS[`${course.id}:${lineIdx}`];
         bubble(plan || 'End of the line. Now try it yourself from memory.', 'good');
         record(course.id, lineIdx, false); stopAuto();
-        if (mode === 'learn') {
-          bubble('You have seen every move and the idea behind it. Now play it yourself — that is where it sticks.', 'good');
-          choices.replaceChildren(h('div.row', h('button.btn.primary', { onclick: () => start('practice') }, icon('target', 16), 'Practice this line'),
-            lineIdx < course.lines.length - 1 ? h('button.btn', { onclick: () => { st.li = lineIdx + 1; start('learn'); } }, 'Learn next variation') : null,
-            h('button.btn', { onclick: () => start('drill') }, icon('zap', 16), 'Drill every variation')));
-        }
       }
       function toggleAuto() { auto ? stopAuto() : (auto = true, autoBtn.classList.add('primary'), tick()); }
       function stopAuto() { auto = false; autoBtn.classList.remove('primary'); clearTimeout(timer); }
       function tick() { if (!auto || !alive) return; if (i >= lineMoves.length) return stopAuto(); step(1); timer = setTimeout(tick, 1800); }
       go(0);
-      if (mode === 'learn') {
-        const plan = course.lines[lineIdx].plan || PLANS[`${course.id}:${lineIdx}`];
-        bubble(`Learn the ${course.lines[lineIdx].name}. We walk through every move — yours and theirs — one at a time, with the idea behind each one. Tap any move below to jump to it.`);
-        if (plan) bubble(`The plan: ${plan}`, 'good');
-      } else bubble(`Watch the coach play the ${course.lines[lineIdx].name}. Each move comes with the idea behind it.`);
+      bubble(`Watch the coach play the ${course.lines[lineIdx].name}. Each move comes with the idea behind it.`);
       return () => { alive = false; clearTimeout(timer); board.destroy(); };
     }
 
-    /* ---------------- PRACTICE / DRILL ---------------- */
+    /* ---------------- LEARN / PRACTICE / DRILL ---------------- */
+    // Learn is guided play on this same scaffolding: the coach names your move and the
+    // idea, you play it, the reply is played and explained. Wrong moves get a gentle
+    // correction only — no mistake count, no engine verdict, no failure state.
     if (mode === 'drill') { lineIdx = queue[0]; }
     const hintBtn = h('button.btn', { onclick: () => hint() }, icon('bulb', 16), 'Hint');
     const undoBtn = h('button.btn', { onclick: () => restart() }, icon('repeat', 16), 'Restart');
     const showBtn = h('button.btn', { onclick: () => revealMove() }, icon('eye', 16), 'Show move');
     const chooseTog = h('label.chip', h('input', { type: 'checkbox', checked: choose, style: { marginRight: '6px' }, onchange: (e) => { choose = e.target.checked; } }), 'I choose their replies');
-    ctrl.replaceChildren(hintBtn, showBtn, undoBtn, mode === 'practice' ? chooseTog : null);
-    hintBtn.disabled = mode === 'drill';
+    if (mode === 'learn') ctrl.replaceChildren(undoBtn); // no Hint / Show move in Learn — the coach already names the move
+    else { ctrl.replaceChildren(hintBtn, showBtn, undoBtn, mode === 'practice' ? chooseTog : null); hintBtn.disabled = mode === 'drill'; }
 
     function expectedChild() {
       const ch = node.children;
       if (!ch.length) return null;
       if (isLearnerPly(course, node.ply + 1)) return ch[0];
-      // opponent: follow the target line (practice) or the line being drilled, so every variation gets visited
-      if ((mode === 'practice' && !choose) || mode === 'drill') { const c = ch.find((x) => x.lineIds.includes(lineIdx)); if (c) return c; }
+      // opponent: follow the target line (learn / practice) or the line being drilled, so every variation gets visited
+      if ((mode === 'practice' && !choose) || mode === 'drill' || mode === 'learn') { const c = ch.find((x) => x.lineIds.includes(lineIdx)); if (c) return c; }
       return ch[Math.floor(Math.random() * ch.length)];
     }
     function restart() {
@@ -180,13 +171,23 @@ export function openingCourse(root, ctx, course, back) {
       if (mode === 'drill') lineIdx = queue[qi];
       title.firstChild.textContent = mode === 'drill' ? `Drill · variation ${qi + 1} of ${queue.length}` : course.lines[lineIdx].name;
       say.replaceChildren(); board.clearOverlays(); show(null, false);
-      bubble(mode === 'drill' ? `Drill ${qi + 1} of ${queue.length}: your opponent will steer into one of the variations of this opening. Play the repertoire from memory — every variation gets its turn.` : `Play the ${course.lines[lineIdx].name} from memory. I'll step in if you go astray.`);
+      if (mode === 'learn') {
+        const plan = course.lines[lineIdx].plan || PLANS[`${course.id}:${lineIdx}`];
+        bubble(`Learn the ${course.lines[lineIdx].name}. I'll name each of your moves and the idea behind it — you play it on the board, then I'll play their reply and explain it.`);
+        if (plan) bubble(`The plan: ${plan}`, 'good');
+      } else bubble(mode === 'drill' ? `Drill ${qi + 1} of ${queue.length}: your opponent will steer into one of the variations of this opening. Play the repertoire from memory — every variation gets its turn.` : `Play the ${course.lines[lineIdx].name} from memory. I'll step in if you go astray.`);
       advance();
     }
+    /** LEARN: the coach names your next move and the idea behind it — then you play it yourself. */
+    function promptLearn() {
+      const want = node.children[0];
+      const idea = want.note || course.lines[lineIdx].plan || PLANS[`${course.id}:${lineIdx}`] || course.ideas[Math.min(course.ideas.length - 1, Math.floor(node.ply / 4))] || '';
+      bubble(h('div', 'Play ', h('b', want.san), idea ? ` — ${idea}` : ''), 'good');
+    }
     function advance() {
-      stat.textContent = `Mistakes: ${mistakes}`;
+      stat.textContent = mode === 'learn' ? 'Guided play — I name the move, you play it' : `Mistakes: ${mistakes}`;
       if (!node.children.length) return complete();
-      if (isLearnerPly(course, node.ply + 1)) { locked = false; board.setInteractive(true); return; }
+      if (isLearnerPly(course, node.ply + 1)) { locked = false; board.setInteractive(true); if (mode === 'learn') promptLearn(); return; }
       locked = true; board.setInteractive(false);
       if (mode === 'practice' && choose && node.children.length > 1) {
         pendingChoice = true; choices.replaceChildren(h('div.xs.muted', 'Your opponent could play:'), ...node.children.map((c) => h('button.chip', { onclick: () => { choices.replaceChildren(); pendingChoice = false; oppPlay(c); } }, c.san)));
@@ -196,13 +197,29 @@ export function openingCourse(root, ctx, course, back) {
     }
     function oppPlay(child) {
       const m = playSan(child.san); node = child;
-      if (child.note) bubble(`${moveLabel(child)} — ${child.note}`);
+      if (mode === 'learn') {
+        const plan = course.lines[lineIdx].plan || PLANS[`${course.id}:${lineIdx}`];
+        bubble(child.note ? `They play ${moveLabel(child)} — ${child.note}` : `They play ${moveLabel(child)}.${plan ? ` The idea of the line: ${plan}` : ' Play on — your next move is coming up.'}`);
+      } else if (child.note) bubble(`${moveLabel(child)} — ${child.note}`);
       advance();
     }
     async function userMove(m) {
       if (locked || finished) return false;
       const want = node.children[0];
       const probe = new Chess(chess.fen()); let mv; try { mv = probe.move({ from: m.from, to: m.to, promotion: m.promotion }); } catch (e) { return false; }
+      if (mode === 'learn') {
+        if (mv.san === want.san) {
+          chess.move(mv.san); playForMove(mv, chess.inCheck()); show(mv, false); board.clearOverlays(); node = want;
+          bubble(`${moveLabel(want)} ✓ — exactly the move of the line.`, 'good');
+          advance(); return true;
+        }
+        // gentle correction only: name the right move and why, board stays live for another try —
+        // no mistake counter, no engine verdict, no failure state
+        const idea = want.note || course.lines[lineIdx].plan || PLANS[`${course.id}:${lineIdx}`] || '';
+        bubble(h('div', 'Not quite — in this line you play ', h('b', want.san), idea ? `. ${idea}` : '.', ' Have another go.'));
+        board.setPosition(chess.fen(), { animate: false, check: checkSquare(chess) });
+        return false;
+      }
       if (mv.san === want.san) {
         chess.move(mv.san); playForMove(mv, chess.inCheck()); show(mv, false); board.clearOverlays(); node = want; hintLevel = 0;
         bubble(`${moveLabel(want)} ✓ ${want.note || ''}`, 'good');
@@ -264,6 +281,18 @@ export function openingCourse(root, ctx, course, back) {
       const line = course.lines[lineIdx];
       // credit every line that passes through this leaf
       const credited = node.lineIds.length ? node.lineIds : [lineIdx];
+      if (mode === 'learn') {
+        credited.forEach((li) => record(course.id, li, false)); // guided play counts as study, not a clean recall
+        sfx('good');
+        bubble(`That's the whole ${line.name} — and you played every move yourself. Now try Practice, where you recall the moves without me naming them.`, 'good');
+        const plan = line.plan || PLANS[`${course.id}:${credited[0]}`];
+        if (plan) bubble(`Remember the plan: ${plan}`);
+        choices.replaceChildren(h('div.row', h('button.btn.primary', { onclick: () => start('practice') }, icon('target', 16), 'Practice this line'),
+          lineIdx < course.lines.length - 1 ? h('button.btn', { onclick: () => { st.li = lineIdx + 1; start('learn'); } }, 'Learn next variation') : null,
+          h('button.btn', { onclick: () => start('drill') }, icon('zap', 16), 'Drill every variation')));
+        stat.textContent = 'Guided play complete';
+        return;
+      }
       credited.forEach((li) => record(course.id, li, clean));
       sfx(clean ? 'win' : 'good');
       bubble(clean ? `Perfect! ${line.name} learned without a single mistake.` : `Line complete with ${mistakes} slip${mistakes === 1 ? '' : 's'}. Repeat it until you can play it cleanly.`, clean ? 'good' : '');
