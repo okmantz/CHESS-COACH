@@ -46,7 +46,7 @@ export function openingCourse(root, ctx, course, back) {
       h('div.row.nowrapr.mb', h('div.course-icon', course.icon), h('div.grow', h('h2', { style: { margin: 0 } }, course.name), h('div.small.muted', course.tagline)), h('span.tag', course.side === 'w' ? 'As White' : 'As Black')),
       h('div.card.flat.mb', h('div.row.between', h('b', 'Key ideas'), h('span.xs.muted', `${Math.round(p * 100)}% learned`)), h('ul.ex-list.small', { style: { margin: '6px 0 0', paddingLeft: '18px' } }, course.ideas.map((i) => h('li', i))), h('div.mt', progress(p, { height: 6 }))));
     body.replaceChildren(course.deep ? deepGuide() : null, h('div.grid.g2',
-      ...course.lines.map((l, i) => h('button.card.click', { onclick: () => { st.li = i; start('watch'); } }, h('div.row.between', h('b', l.name), mastery(i)), h('div.opening-moves', sansText(parseLine(l.moves).map((x) => x.san), 8)), h('div.xs.muted.mt-s', `${parseLine(l.moves).length} moves · ${lineStats(course.id, i).n} attempts`), h('div.row.mt.tight', h('span.chip', { onclick: (e) => { e.stopPropagation(); st.li = i; start('watch'); } }, 'Watch'), h('span.chip', { onclick: (e) => { e.stopPropagation(); st.li = i; start('practice'); } }, 'Practice'))))),
+      ...course.lines.map((l, i) => h('button.card.click', { onclick: () => { st.li = i; start('watch'); } }, h('div.row.between', h('b', l.name), mastery(i)), h('div.opening-moves', sansText(parseLine(l.moves).map((x) => x.san), 8)), h('div.xs.muted.mt-s', `${parseLine(l.moves).length} moves · ${lineStats(course.id, i).n} attempts`), h('div.row.mt.tight', h('span.chip', { onclick: (e) => { e.stopPropagation(); st.li = i; start('watch'); } }, 'Watch'), h('span.chip', { onclick: (e) => { e.stopPropagation(); st.li = i; start('learn'); } }, 'Learn'), h('span.chip', { onclick: (e) => { e.stopPropagation(); st.li = i; start('practice'); } }, 'Practice'))))),
       h('div.row.mt', h('button.btn.primary', { onclick: () => start('drill') }, icon('zap', 16), 'Drill every variation (no hints)'), h('button.btn', { onclick: () => start('explore') }, icon('sliders', 16), 'Explore variations'), h('button.btn', { onclick: () => start('explore', { quiz: true }) }, icon('target', 16), 'Quiz me')));
   }
 
@@ -79,15 +79,15 @@ export function openingCourse(root, ctx, course, back) {
     // DRILL covers EVERY variation: a queue of all lines, weakest first, each drilled once per round
     const queue = mode === 'drill' ? course.lines.map((_, i) => i).sort((a, b) => { const A = lineStats(course.id, a), B = lineStats(course.id, b); return (A.ok - B.ok) || ((A.last || 0) - (B.last || 0)) || Math.random() - 0.5; }) : [];
     let qi = 0; const roundResults = [];
-    const board = new Board(h('div'), { orientation: learnerSide, coords: settings.coords, legalDots: settings.legalDots, animate: settings.animations, autoQueen: true, interactive: mode !== 'watch',
+    const board = new Board(h('div'), { orientation: learnerSide, coords: settings.coords, legalDots: settings.legalDots, animate: settings.animations, autoQueen: true, interactive: mode !== 'watch' && mode !== 'learn',
       canSelect: (sq) => !locked && chess.get(sq) && chess.get(sq).color === chess.turn(),
       legalTargets: (sq) => legalTargetsFor(chess, sq), onMove: (m) => userMove(m) });
     const say = h('div');
     const choices = h('div.variation-chips');
-    const title = h('div.row.between', h('b', mode === 'drill' ? 'Drill' : course.lines[lineIdx].name), h('span.tag.accent', mode === 'watch' ? 'Watching' : mode === 'drill' ? 'Drill' : 'Practice'));
+    const title = h('div.row.between', h('b', mode === 'drill' ? 'Drill' : course.lines[lineIdx].name), h('span.tag.accent', mode === 'watch' ? 'Watching' : mode === 'learn' ? 'Learning' : mode === 'drill' ? 'Drill' : 'Practice'));
     const stat = h('div.small.muted');
     const ctrl = h('div.row');
-    const sel = h('div.seg', [['watch', 'Watch'], ['practice', 'Practice'], ['drill', 'Drill'], ['explore', 'Explore']].map(([k, l]) => h('button', { class: k === mode ? 'active' : '', onclick: () => start(k) }, l)));
+    const sel = h('div.seg', [['watch', 'Watch'], ['learn', 'Learn'], ['practice', 'Practice'], ['drill', 'Drill'], ['explore', 'Explore']].map(([k, l]) => h('button', { class: k === mode ? 'active' : '', onclick: () => start(k) }, l)));
     const boardCol = h('div.board-col', h('div.board-box', board.el), stat);
     document.body.classList.add('in-learn');
     root.replaceChildren(h('div.row.between.learn-top', h('button.back', { onclick: () => { alive = false; draw(); root.replaceChildren(head, body); } }, icon('left', 16), course.name), sel),
@@ -99,8 +99,11 @@ export function openingCourse(root, ctx, course, back) {
     const playSan = (san) => { const m = chess.move(san); playForMove(m, chess.inCheck()); show(m); return m; };
     const moveLabel = (n) => { const ply = n.ply; return `${Math.ceil(ply / 2)}${ply % 2 ? '.' : '…'} ${n.san}`; };
 
-    /* ---------------- WATCH ---------------- */
-    if (mode === 'watch') {
+    /* ---------------- WATCH / LEARN ---------------- */
+    // Learn is the ChessReps-style pass: same step-through as Watch, but it opens with the
+    // line's plan, frames every move as "Your move" / "Their reply" with the idea behind it,
+    // and ends by handing you straight into Practice (or the next line to Learn).
+    if (mode === 'watch' || mode === 'learn') {
       let i = 0, timer = null, auto = false;
       const prev = h('button.btn', { onclick: () => step(-1) }, icon('left', 18)), next = h('button.btn.primary.grow', { onclick: () => step(1) }, 'Next move', icon('right', 18));
       const autoBtn = h('button.btn', { onclick: () => toggleAuto() }, icon('play', 16), 'Auto');
@@ -126,8 +129,9 @@ export function openingCourse(root, ctx, course, back) {
         if (i >= lineMoves.length) return;
         const mv = lineMoves[i];
         const m = playSan(mv.san); i++;
-        const who = isLearnerPly(course, i) ? 'You' : 'Opponent';
-        bubble(`${who} play ${moveLabel({ ply: i, san: mv.san })}${mv.note ? ' — ' + mv.note : '.'}`, isLearnerPly(course, i) ? 'good' : '');
+        const mine = isLearnerPly(course, i);
+        if (mode === 'learn') bubble(`${mine ? 'Your move' : 'Their reply'}: ${moveLabel({ ply: i, san: mv.san })}${mv.note ? ' — the idea: ' + mv.note : ''}`, mine ? 'good' : '');
+        else bubble(`${mine ? 'You' : 'Opponent'} play ${moveLabel({ ply: i, san: mv.san })}${mv.note ? ' — ' + mv.note : '.'}`, mine ? 'good' : '');
         update();
         if (i >= lineMoves.length) { finishWatch(); }
       }
@@ -135,11 +139,22 @@ export function openingCourse(root, ctx, course, back) {
         const plan = course.lines[lineIdx].plan || PLANS[`${course.id}:${lineIdx}`];
         bubble(plan || 'End of the line. Now try it yourself from memory.', 'good');
         record(course.id, lineIdx, false); stopAuto();
+        if (mode === 'learn') {
+          bubble('You have seen every move and the idea behind it. Now play it yourself — that is where it sticks.', 'good');
+          choices.replaceChildren(h('div.row', h('button.btn.primary', { onclick: () => start('practice') }, icon('target', 16), 'Practice this line'),
+            lineIdx < course.lines.length - 1 ? h('button.btn', { onclick: () => { st.li = lineIdx + 1; start('learn'); } }, 'Learn next variation') : null,
+            h('button.btn', { onclick: () => start('drill') }, icon('zap', 16), 'Drill every variation')));
+        }
       }
       function toggleAuto() { auto ? stopAuto() : (auto = true, autoBtn.classList.add('primary'), tick()); }
       function stopAuto() { auto = false; autoBtn.classList.remove('primary'); clearTimeout(timer); }
       function tick() { if (!auto || !alive) return; if (i >= lineMoves.length) return stopAuto(); step(1); timer = setTimeout(tick, 1800); }
-      go(0); bubble(`Watch the coach play the ${course.lines[lineIdx].name}. Each move comes with the idea behind it.`);
+      go(0);
+      if (mode === 'learn') {
+        const plan = course.lines[lineIdx].plan || PLANS[`${course.id}:${lineIdx}`];
+        bubble(`Learn the ${course.lines[lineIdx].name}. We walk through every move — yours and theirs — one at a time, with the idea behind each one. Tap any move below to jump to it.`);
+        if (plan) bubble(`The plan: ${plan}`, 'good');
+      } else bubble(`Watch the coach play the ${course.lines[lineIdx].name}. Each move comes with the idea behind it.`);
       return () => { alive = false; clearTimeout(timer); board.destroy(); };
     }
 
