@@ -4,6 +4,8 @@
 // (The test suite validates legality and the one-move-per-position rule.)
 
 import { MORE_OPENINGS } from './openings2.js';
+import { EXTRA_LINES } from './openings3.js';
+import { EXTRA_LINES_2 } from './openings4.js';
 
 const BASE_OPENINGS = [
   {
@@ -125,7 +127,11 @@ const BASE_OPENINGS = [
   },
 ];
 
-export const OPENINGS = [...BASE_OPENINGS, ...MORE_OPENINGS];
+const withExtra = (c) => {
+  const extra = [...(EXTRA_LINES[c.id] || []), ...(EXTRA_LINES_2[c.id] || [])];
+  return extra.length ? { ...c, lines: [...c.lines, ...extra] } : c;
+};
+export const OPENINGS = [...BASE_OPENINGS, ...MORE_OPENINGS].map(withExtra);
 
 /** Typical plans after finishing a line, keyed "courseId:lineIndex" (falls back to the course ideas). */
 export const PLANS = {
