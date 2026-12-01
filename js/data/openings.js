@@ -4,8 +4,9 @@
 // (The test suite validates legality and the one-move-per-position rule.)
 
 import { MORE_OPENINGS } from './openings2.js';
-import { EXTRA_LINES } from './openings3.js';
-import { EXTRA_LINES_2 } from './openings4.js';
+import { REPERTOIRE } from './repertoire.js';
+import { Chess } from '../../vendor/chess.js';
+import { describeMove } from '../openingnotes.js';
 
 const BASE_OPENINGS = [
   {
@@ -127,11 +128,29 @@ const BASE_OPENINGS = [
   },
 ];
 
-const withExtra = (c) => {
-  const extra = [...(EXTRA_LINES[c.id] || []), ...(EXTRA_LINES_2[c.id] || [])];
-  return extra.length ? { ...c, lines: [...c.lines, ...extra] } : c;
+/** The Vienna Gambit (3.f4) is its own course: the Vienna Game course teaches the quieter 3.Bc4 systems. */
+const VIENNA_GAMBIT = {
+  id: 'vienna-gambit', name: 'Vienna Gambit', side: 'w', level: 'Advanced', icon: '⚔️',
+  tagline: '1.e4 e5 2.Nc3 Nf6 3.f4: strike at the centre at once and fight for the initiative.',
+  ideas: ['Break with f4 before Black is ready, then use the open f-file and the centre.', 'After ...d5, take on e5 and meet ...Nxe4 with Nf3 and d4 — your development is faster.', 'After ...exf4, push e5! to kick the knight and keep Black\'s king-side pieces tied up.', 'Castle quickly: the king is safest on g1 with the f-file working for your rook.'],
+  deep: {
+    overview: 'The Vienna Gambit is 2.Nc3 followed by f4. White gives Black a choice: take on f4 and let White push e5 with tempo, or strike back with ...d5 for an open fight. It is rich in tactics and traps, and everything after 3.f4 is backed by clear plans: develop fast, castle, and use the half-open f-file.',
+    plans: ['White: develop with Nf3, Bc4/Bd3 and castle; meet ...d5 with fxe5 and ...exf4 with e5; use the f-file against f7.', 'Black: ...d5 is the principled reply; ...exf4 accepts the gambit but must handle e5 with ...Qe7 or ...Ng8; ...Nc6 and ...Bc5 are the flexible sidelines.'],
+    mistakes: ['Playing Bc4 and Qe2 slowly and letting Black\'s ...Nxe4 or ...Qh4+ trick land.', 'Forgetting that after ...exf4 the pawn on e5 attacks the knight but can be undermined by ...d6 and ...Qe7.', 'Castling into the f-file pressure without checking ...Bc5+ and ...Qh4 ideas.'],
+    traps: ['3...exf4 4.e5 Qe7 5.Qe2 Ng8? 6.Nd5!? ideas: the queen on e7 is often hit by a discovered Nd5.', '3...d5 4.fxe5 Nxe4 5.Qf3?! is risky: 5...Nxc3 6.bxc3 Qh4+ and Black keeps the extra pawn.'],
+  },
+  lines: [{ name: 'Main line: 3...d5', moves: 'e4 e5 Nc3 Nf6 f4 d5 fxe5 Nxe4 Nf3 Be7 d4' }],
 };
-export const OPENINGS = [...BASE_OPENINGS, ...MORE_OPENINGS].map(withExtra);
+
+/** Every course with its hand-written spine only (the generator grows variations around it). */
+export const BASE_COURSES = [...BASE_OPENINGS, ...MORE_OPENINGS, VIENNA_GAMBIT];
+
+/** Merge in the generated repertoire: variations, chapters and per-chapter plans. */
+const withRepertoire = (c) => {
+  const r = REPERTOIRE[c.id];
+  return r && r.lines && r.lines.length ? { ...c, lines: r.lines, chapters: r.chapters || [] } : c;
+};
+export const OPENINGS = BASE_COURSES.map(withRepertoire);
 
 /** Typical plans after finishing a line, keyed "courseId:lineIndex" (falls back to the course ideas). */
 export const PLANS = {
@@ -170,21 +189,45 @@ export function parseLine(str) {
   return out;
 }
 
+/** A node of the merged tree. `note` is the curated coaching note; when a move has none, a board-derived note is built on first use. */
+class TreeNode {
+  constructor(san, note, ply, parent) { this.san = san; this._note = note || ''; this.ply = ply; this.children = []; this.lineIds = []; this.parent = parent; this._auto = null; }
+  get note() {
+    if (this._note) return this._note;
+    if (this._auto == null) {
+      try {
+        const sans = []; for (let n = this; n && n.san; n = n.parent) sans.unshift(n.san);
+        const ch = new Chess(); sans.slice(0, -1).forEach((s) => ch.move(s));
+        const before = new Chess(ch.fen()); this._auto = describeMove(before, ch.move(this.san));
+      } catch (e) { this._auto = ''; }
+    }
+    return this._auto;
+  }
+  set note(v) { this._note = v; }
+}
+
 /** Build a merged move tree for a course. Node: {san, note, ply, children[], lineIds[]} */
 export function buildTree(course) {
-  const root = { san: null, note: '', ply: 0, children: [], lineIds: [], parent: null };
+  const root = new TreeNode(null, '', 0, null);
   course.lines.forEach((line, li) => {
     let node = root;
     root.lineIds.includes(li) || root.lineIds.push(li);
     parseLine(line.moves).forEach((mv, idx) => {
       let child = node.children.find((c) => c.san === mv.san);
-      if (!child) { child = { san: mv.san, note: mv.note, ply: idx + 1, children: [], lineIds: [], parent: node }; node.children.push(child); }
-      else if (!child.note && mv.note) child.note = mv.note;
+      if (!child) { child = new TreeNode(mv.san, mv.note, idx + 1, node); node.children.push(child); }
+      else if (!child._note && mv.note) child._note = mv.note;
       if (!child.lineIds.includes(li)) child.lineIds.push(li);
       node = child;
     });
   });
   return root;
+}
+
+/** The nodes of one line, in order (each with its coaching note), found by walking the merged tree. */
+export function lineNodes(tree, line) {
+  const out = []; let node = tree;
+  for (const mv of parseLine(line.moves)) { const next = node.children.find((c) => c.san === mv.san); if (!next) break; out.push(next); node = next; }
+  return out;
 }
 
 /** The learner's moves are the plies where it is `side`'s turn: ply odd = white. */

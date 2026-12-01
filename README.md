@@ -98,3 +98,18 @@ Licensed GPL-3.0 — see `NOTICE.md`.
 - `node --test tests/*.test.mjs` — structure and legality of every lesson, opening line and puzzle.
 - `node scripts/verify-content.mjs` — checks lesson answers with Stockfish.
 - `node scripts/verify-openings.mjs [courseId]` — checks that repertoire moves are sound.
+
+## Openings: 50+ engine-verified variations per course
+
+Every opening course now has 58+ variations grouped into chapters (the opponent's first free choice, named from the Lichess ECO tables). Vienna, Vienna Gambit, Sicilian Dragon and King's Indian get 64+.
+
+- **Learn / Practice / Watch / Drill** work per variation, per chapter, or across the whole course ("Drill all").
+- Coaching notes say what each move is *for*: pins, threats, development, castling, pawn breaks, plus curated plans for the key lines.
+- **Accuracy by construction:** `scripts/build-repertoire.mjs` analyses every position with Stockfish. The learner's move must be within a small tolerance of the engine's best and a mate in one is always played. Lines that end clearly worse for the learner are trimmed. If you play a different move that mates, the trainer accepts it.
+- "Play it out vs Stockfish" at the end of any variation continues the game from that exact position.
+
+Regenerate: `node scripts/build-repertoire.mjs <course ids…>` then `node scripts/render-repertoire.mjs` (writes `js/data/repertoire.js`). Curated ideas live in `scripts/repertoire/ideas.mjs`, premises and seeds in `scripts/repertoire/config.mjs`.
+
+## Middlegame Masterclass
+
+Learn → Middlegames now has a Masterclass: Kasparov (attackers must outnumber defenders — with a live attack meter), Fischer, Morphy, Tal, Carlsen, Nakamura, opposite-side castling, and a "stuck after the opening" six-step plan. Data: `js/data/masterclass.js`, meter: `js/attackcount.js`.

@@ -3,7 +3,8 @@ import { Chess } from '../../vendor/chess.js';
 import * as store from '../store.js';
 import { h, icon, toast } from '../ui.js';
 import { Board } from '../board.js';
-import { OPENINGS, PLANS, parseLine, buildTree, isLearnerPly } from '../data/openings.js';
+import { OPENINGS, PLANS, parseLine, buildTree, lineNodes, isLearnerPly } from '../data/openings.js';
+import { guidedLesson } from './guided.js';
 import { legalTargetsFor, checkSquare, uciOf, engineSafe } from '../chessutil.js';
 import { winPct, fmtEval } from '../analysis.js';
 import { makeHint } from '../coach.js';
@@ -45,9 +46,55 @@ export function openingCourse(root, ctx, course, back) {
       h('button.back', { onclick: back }, icon('left', 16), 'Openings'),
       h('div.row.nowrapr.mb', h('div.course-icon', course.icon), h('div.grow', h('h2', { style: { margin: 0 } }, course.name), h('div.small.muted', course.tagline)), h('span.tag', course.side === 'w' ? 'As White' : 'As Black')),
       h('div.card.flat.mb', h('div.row.between', h('b', 'Key ideas'), h('span.xs.muted', `${Math.round(p * 100)}% learned`)), h('ul.ex-list.small', { style: { margin: '6px 0 0', paddingLeft: '18px' } }, course.ideas.map((i) => h('li', i))), h('div.mt', progress(p, { height: 6 }))));
-    body.replaceChildren(course.deep ? deepGuide() : null, h('div.grid.g2',
-      ...course.lines.map((l, i) => h('button.card.click', { onclick: () => { st.li = i; start('watch'); } }, h('div.row.between', h('b', l.name), mastery(i)), h('div.opening-moves', sansText(parseLine(l.moves).map((x) => x.san), 8)), h('div.xs.muted.mt-s', `${parseLine(l.moves).length} moves · ${lineStats(course.id, i).n} attempts`), h('div.row.mt.tight', h('span.chip', { onclick: (e) => { e.stopPropagation(); st.li = i; start('watch'); } }, 'Watch'), h('span.chip', { onclick: (e) => { e.stopPropagation(); st.li = i; start('learn'); } }, 'Learn'), h('span.chip', { onclick: (e) => { e.stopPropagation(); st.li = i; start('practice'); } }, 'Practice'))))),
-      h('div.row.mt', h('button.btn.primary', { onclick: () => start('drill') }, icon('zap', 16), 'Drill every variation (no hints)'), h('button.btn', { onclick: () => start('explore') }, icon('sliders', 16), 'Explore variations'), h('button.btn', { onclick: () => start('explore', { quiz: true }) }, icon('target', 16), 'Quiz me')));
+    body.replaceChildren(course.deep ? deepGuide() : null, startCard(), variationList());
+  }
+
+  /** What to do next: the first variation you have not learned yet, plus the whole-course drills. */
+  function startCard() {
+    const next = course.lines.findIndex((_, i) => lineStats(course.id, i).ok < 1);
+    const learned = course.lines.filter((_, i) => lineStats(course.id, i).ok >= 1).length;
+    return h('div.card.mb.op-start',
+      h('div.row.between', h('b', next < 0 ? 'Every variation learned — keep them sharp' : learned ? 'Continue where you left off' : 'Start here'), h('span.xs.muted', `${learned} of ${course.lines.length} variations learned`)),
+      next >= 0 ? h('div.small.muted.mt-s', `Next up: ${course.lines[next].name}`) : null,
+      h('div.row.mt', next >= 0 ? h('button.btn.primary', { onclick: () => { st.li = next; start('learn'); } }, icon('play', 16), 'Learn next variation') : null,
+        h('button.btn' + (next < 0 ? '.primary' : ''), { onclick: () => start('drill') }, icon('zap', 16), 'Drill all ' + course.lines.length),
+        h('button.btn', { onclick: () => start('explore') }, icon('sliders', 16), 'Explore'),
+        h('button.btn', { onclick: () => start('explore', { quiz: true }) }, icon('target', 16), 'Quiz me')));
+  }
+
+  /** All variations, grouped into chapters (the opponent's first choice) with a filter box. */
+  function variationList() {
+    const wrap = h('div'); const listBox = h('div');
+    const f = { q: '', only: 'all' };
+    const chapters = course.chapters && course.chapters.length ? course.chapters : [{ name: 'All variations', plan: '' }];
+    const rowOf = (l, i) => h('div.card.var-row', { onclick: () => { st.li = i; start('learn'); } },
+      h('div.row.between.nowrapr', h('b.var-name', (l.trap ? '🪤 ' : '') + l.name), mastery(i)),
+      h('div.opening-moves', sansText(parseLine(l.moves).map((x) => x.san), 10)),
+      h('div.row.mt-s.tight', ...[['Watch', 'watch'], ['Learn', 'learn'], ['Practice', 'practice']].map(([t, m]) => h('span.chip', { onclick: (e) => { e.stopPropagation(); st.li = i; start(m); } }, t)), h('span.xs.muted', `${lineStats(course.id, i).n} attempts`)));
+    const drawList = () => {
+      const q = f.q.trim().toLowerCase();
+      const ok = (l, i) => (f.only === 'all' || (f.only === 'todo' ? lineStats(course.id, i).ok < 1 : f.only === 'traps' ? !!l.trap : lineStats(course.id, i).ok >= 1)) && (!q || `${l.name} ${l.moves.replace(/\{[^}]*\}/g, '')}`.toLowerCase().includes(q));
+      const blocks = chapters.map((ch, ci) => {
+        const idx = course.lines.map((l, i) => i).filter((i) => (course.lines[i].chapter ?? 0) === ci && ok(course.lines[i], i));
+        if (!idx.length) return null;
+        const all = course.lines.map((l, i) => i).filter((i) => (course.lines[i].chapter ?? 0) === ci);
+        const done = all.filter((i) => lineStats(course.id, i).ok >= 1).length;
+        const subs = [...new Set(idx.map((i) => course.lines[i].sub || ''))];
+        const body = subs.length > 1 && idx.length > 8
+          ? subs.map((sb) => h('div.var-sub', sb ? h('div.var-sub-title', `After ${sb}`) : null, ...idx.filter((i) => (course.lines[i].sub || '') === sb).map((i) => rowOf(course.lines[i], i))))
+          : idx.map((i) => rowOf(course.lines[i], i));
+        return h('details.card.chapter', { open: !!q || chapters.length === 1 || ci === 0 },
+          h('summary', h('div.row.between.nowrapr', h('b', ch.name), h('span.xs.muted', `${done}/${all.length}`))),
+          ch.plan ? h('div.small.muted.chapter-plan', ch.plan) : null,
+          h('div.row.tight.mt-s', h('span.chip', { onclick: () => { st.li = all[0]; start('learn', { chapter: all }); } }, 'Learn this chapter'), h('span.chip', { onclick: () => start('drill', { only: all }) }, 'Drill this chapter')),
+          h('div.var-list.mt-s', ...body));
+      }).filter(Boolean);
+      listBox.replaceChildren(...(blocks.length ? blocks : [h('div.card.flat.center', h('b', 'No variations match'))]));
+    };
+    const filters = h('div.chip-row', ...[['all', 'All'], ['todo', 'Not learned'], ['done', 'Learned'], ...(course.lines.some((l) => l.trap) ? [['traps', 'Traps']] : [])].map(([k, l]) => h('button.learn-chip', { class: k === f.only ? 'active' : '', onclick: (e) => { f.only = k; filters.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === e.currentTarget)); drawList(); } }, l)));
+    const search = h('div.search-box', icon('search', 18), h('input', { type: 'search', placeholder: 'Find a variation — e.g. Bc4, Yugoslav, h4…', oninput: (e) => { f.q = e.target.value; drawList(); } }));
+    drawList();
+    return h('div', h('h3', `${course.lines.length} variations`), search, filters, listBox);
   }
 
   function deepGuide() {
@@ -75,9 +122,10 @@ export function openingCourse(root, ctx, course, back) {
     let node = tree, alive = true, mistakes = 0, locked = true, hintLevel = 0, finished = false, lineIdx = st.li, pendingChoice = false;
     let choose = !!opts.choose;
     const learnerSide = course.side;
-    const lineMoves = mode === 'drill' ? null : parseLine(course.lines[lineIdx].moves);
+    const lineMoves = mode === 'drill' ? null : lineNodes(tree, course.lines[lineIdx]);
+    const chapterQueue = opts.chapter || null; // learn a whole chapter, variation after variation
     // DRILL covers EVERY variation: a queue of all lines, weakest first, each drilled once per round
-    const queue = mode === 'drill' ? course.lines.map((_, i) => i).sort((a, b) => { const A = lineStats(course.id, a), B = lineStats(course.id, b); return (A.ok - B.ok) || ((A.last || 0) - (B.last || 0)) || Math.random() - 0.5; }) : [];
+    const queue = mode === 'drill' ? (opts.only || course.lines.map((_, i) => i)).slice().sort((a, b) => { const A = lineStats(course.id, a), B = lineStats(course.id, b); return (A.ok - B.ok) || ((A.last || 0) - (B.last || 0)) || Math.random() - 0.5; }) : [];
     let qi = 0; const roundResults = [];
     const board = new Board(h('div'), { orientation: learnerSide, coords: settings.coords, legalDots: settings.legalDots, animate: settings.animations, autoQueen: true, interactive: mode !== 'watch',
       canSelect: (sq) => !locked && chess.get(sq) && chess.get(sq).color === chess.turn(),
@@ -136,7 +184,7 @@ export function openingCourse(root, ctx, course, back) {
       function finishWatch() {
         const plan = course.lines[lineIdx].plan || PLANS[`${course.id}:${lineIdx}`];
         bubble(plan || 'End of the line. Now try it yourself from memory.', 'good');
-        record(course.id, lineIdx, false); stopAuto();
+        record(course.id, lineIdx, false); stopAuto(); ctrl.replaceChildren(prev, next, autoBtn, practiceBtn, h('button.btn', { onclick: () => playItOut() }, icon('play', 16), 'Play it out'));
       }
       function toggleAuto() { auto ? stopAuto() : (auto = true, autoBtn.classList.add('primary'), tick()); }
       function stopAuto() { auto = false; autoBtn.classList.remove('primary'); clearTimeout(timer); }
@@ -207,6 +255,15 @@ export function openingCourse(root, ctx, course, back) {
       if (locked || finished) return false;
       const want = node.children[0];
       const probe = new Chess(chess.fen()); let mv; try { mv = probe.move({ from: m.from, to: m.to, promotion: m.promotion }); } catch (e) { return false; }
+      if (mv.san !== want.san && probe.isCheckmate()) {
+        chess.move(mv.san); playForMove(mv, true); show(mv, false); board.clearOverlays(); finished = true; locked = true; board.setInteractive(false);
+        sfx('win');
+        bubble(h('div', h('b', `${mv.san} is checkmate!`), ` That is even better than the course move ${want.san}. Always look for forcing wins first — the course teaches ${want.san} only when no mate is on.`), 'good');
+        stat.textContent = `Mistakes: ${mistakes}`;
+        (node.lineIds.length ? node.lineIds : [lineIdx]).forEach((li) => record(course.id, li, mistakes === 0));
+        choices.replaceChildren(h('div.row', h('button.btn.primary', { onclick: () => { if (mode === 'drill') { qi = Math.min(qi + 1, queue.length - 1); } restart(); } }, icon('repeat', 16), mode === 'drill' ? 'Next variation' : 'Again')));
+        return true;
+      }
       if (mode === 'learn') {
         if (mv.san === want.san) {
           chess.move(mv.san); playForMove(mv, chess.inCheck()); show(mv, false); board.clearOverlays(); node = want;
@@ -225,29 +282,34 @@ export function openingCourse(root, ctx, course, back) {
         bubble(`${moveLabel(want)} ✓ ${want.note || ''}`, 'good');
         advance(); return true;
       }
-      // not the repertoire move: explain, and check with the engine whether it is playable
-      locked = true; mistakes++; board.shake(); sfx('bad');
-      stat.textContent = `Mistakes: ${mistakes}`;
+      // not the repertoire move. Checkmate always wins; otherwise ask the engine, and give ONE honest verdict.
+      locked = true; board.setPosition(chess.fen(), { animate: false, check: checkSquare(chess) });
       const wantUci = uciOf(new Chess(chess.fen()).move(want.san));
-      bubble(h('div', `${mv.san} is not the move of this line. The course plays `, h('b', want.san), `.${want.note ? ' ' + want.note : ''}`, h('div.row.tight.mt-s', playChip(`Play ${want.san}`, () => playSuggested(want.san)))), 'bad');
-      board.setPosition(chess.fen(), { animate: false, check: checkSquare(chess) });
-      engineVerdict(mv, wantUci, want.san);
-      setTimeout(() => { locked = false; board.setArrows([]); }, 400);
+      const box = h('div', h('b', `${mv.san} is not the course move.`), ' Checking it with the engine…');
+      const b = h('div.say', box); say.prepend(b); revealBelow(b);
+      const verdict = await engineVerdict(mv, wantUci, want);
+      if (!alive) return false;
+      const tail = h('div.row.tight.mt-s', playChip(`Play ${want.san}`, () => playSuggested(want.san)));
+      if (verdict && verdict.fine) { b.className = 'say good'; stat.textContent = `Mistakes: ${mistakes}`; }
+      else { mistakes++; board.shake(); sfx('bad'); b.className = 'say bad'; stat.textContent = `Mistakes: ${mistakes}`; }
+      box.replaceChildren(...(verdict ? verdict.nodes : [h('b', `${mv.san} is not the course move.`)]), h('div.small.mt-s', 'The course plays ', h('b', want.san), want.note ? ` — ${want.note}` : '.'), tail);
+      locked = false; board.setArrows([]);
       return false;
     }
-    async function engineVerdict(mv, wantUci, wantSan) {
+    /** One search for both moves. Returns {fine, nodes}: "fine" means the move you played is sound too, so it is not scored as a mistake. */
+    async function engineVerdict(mv, wantUci, want) {
       try {
-        const e = await ctx.engine(); if (!alive) return;
+        const e = await ctx.engine(); if (!alive) return null;
         const base = chess.fen(); const after = new Chess(base); after.move(mv.san);
-        if (!engineSafe(base) || !engineSafe(after.fen())) return;
-        // one search for both moves: the move played and the engine's best are compared inside the same search
+        if (!engineSafe(base) || !engineSafe(after.fen())) return null;
         const j = await judgeMove(e, base, uciOf(mv), { depth: 15, movetime: 2000, verify: true });
-        if (!alive) return;
         const loss = j.loss, ev = fmtEval(j.playedEval);
         const why = positionalWhy(base, j.best);
-        bubble(h('div', loss <= 5 ? `For what it's worth, ${mv.san} is a sound move too (${ev}). This course just teaches ${wantSan} to keep a consistent plan.` : loss <= 15 ? `${mv.san} is playable but gives up some of your advantage (${ev}).` : `${mv.san} is actually a mistake here: the engine evaluates it ${ev}.`,
-          loss > 5 && j.bestPv ? h('div.small.mt-s', `The engine's choice is ${sanOf(base, j.best)}${why ? ` — ${why}` : ''}.`) : null));
-      } catch (er) { /* ignore */ }
+        const bestSan = sanOf(base, j.best);
+        if (loss <= 10) return { fine: true, nodes: [h('b', `${mv.san} is a sound move too (${ev}).`), ' It is not scored as a mistake — but this course teaches the move below so every line stays consistent.'] };
+        if (loss <= 40) return { fine: false, nodes: [h('b', `${mv.san} is playable (${ev}) but gives up part of your edge.`), j.best && bestSan !== want.san ? ` The engine prefers ${bestSan}${why ? ` — ${why}` : ''}.` : ''] };
+        return { fine: false, nodes: [h('b', `${mv.san} is a mistake here (${ev}).`), j.best ? ` The engine's choice is ${bestSan}${why ? ` — ${why}` : ''}.` : ''] };
+      } catch (er) { return null; }
     }
     function hint() {
       if (locked || finished || !node.children.length) return;
@@ -275,6 +337,17 @@ export function openingCourse(root, ctx, course, back) {
       board.setArrows([]); board.setHint([]);
       userMove({ from: m.from, to: m.to, promotion: m.promotion });
     }
+    /** The next variation after this one (inside the chapter being learned, else the whole course). */
+    function nextInSet() { const set = chapterQueue || course.lines.map((_, i) => i); const k = set.indexOf(lineIdx); return k >= 0 && k + 1 < set.length ? set[k + 1] : (!chapterQueue && lineIdx + 1 < course.lines.length ? lineIdx + 1 : null); }
+    /** Carry the position on into a coached middlegame against Stockfish. */
+    function playItOut() {
+      const plan = course.lines[lineIdx].plan || '';
+      const bullets = [...(plan ? [plan] : []), ...course.ideas.slice(0, 3), 'Ask the 3 questions every move: what changed, which is my worst piece, what does the pawn structure say?'];
+      const lesson = { id: `op-${course.id}-${lineIdx}`, name: `${course.name}: play it out`, icon: course.icon, summary: course.lines[lineIdx].name, side: learnerSide, moves: 12, fen: chess.fen(), plan: bullets };
+      alive = false; teardown(); document.body.classList.remove('in-learn');
+      teardown = guidedLesson(root, ctx, 'middlegames', lesson, () => { draw(); root.replaceChildren(head, body); }) || (() => {});
+    }
+    const playOutBtn = () => (chess.isGameOver() ? null : h('button.btn', { onclick: () => playItOut() }, icon('play', 16), 'Play it out vs Stockfish'));
     function complete() {
       finished = true; locked = true; board.setInteractive(false);
       const clean = mistakes === 0;
@@ -288,8 +361,8 @@ export function openingCourse(root, ctx, course, back) {
         const plan = line.plan || PLANS[`${course.id}:${credited[0]}`];
         if (plan) bubble(`Remember the plan: ${plan}`);
         choices.replaceChildren(h('div.row', h('button.btn.primary', { onclick: () => start('practice') }, icon('target', 16), 'Practice this line'),
-          lineIdx < course.lines.length - 1 ? h('button.btn', { onclick: () => { st.li = lineIdx + 1; start('learn'); } }, 'Learn next variation') : null,
-          h('button.btn', { onclick: () => start('drill') }, icon('zap', 16), 'Drill every variation')));
+          nextInSet() != null ? h('button.btn', { onclick: () => { st.li = nextInSet(); start('learn', chapterQueue ? { chapter: chapterQueue } : {}); } }, 'Learn next variation') : null,
+          playOutBtn(), h('button.btn', { onclick: () => start('drill') }, icon('zap', 16), 'Drill every variation')));
         stat.textContent = 'Guided play complete';
         return;
       }
@@ -311,7 +384,7 @@ export function openingCourse(root, ctx, course, back) {
         }
       } else {
         choices.replaceChildren(h('div.row', h('button.btn.primary', { onclick: () => restart() }, icon('repeat', 16), 'Again'),
-          lineIdx < course.lines.length - 1 ? h('button.btn', { onclick: () => { st.li = lineIdx + 1; start('practice'); } }, 'Practice next variation') : null,
+          playOutBtn(), lineIdx < course.lines.length - 1 ? h('button.btn', { onclick: () => { st.li = lineIdx + 1; start('practice'); } }, 'Practice next variation') : null,
           h('button.btn', { onclick: () => start('drill') }, icon('zap', 16), 'Drill every variation')));
       }
       stat.textContent = `Mistakes: ${mistakes}`;

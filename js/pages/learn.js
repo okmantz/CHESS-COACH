@@ -11,6 +11,7 @@ import { currentRung, tier, progressFor } from '../ladder.js';
 import { openingCourse, courseProgress, lineStats } from '../learn/opening.js';
 import { openingHub } from '../learn/openinghub.js';
 import { FASTTRACK, fastTrackById } from '../data/fasttrack.js';
+import { MASTERCLASS, MASTER_PARTS, masterById } from '../data/masterclass.js';
 import { gym } from '../learn/gym.js';
 import { guidedLesson, lessonDone } from '../learn/guided.js';
 import { lessonPlayer } from '../learn/lesson.js';
@@ -59,6 +60,7 @@ export default async function learnPage(view, ctx) {
   }
   if (track === 'middlegames') {
     if (id === 'gym') { root.append(learnNav('middlegames')); teardown = gym(root, ctx, { back: toHub('middlegames') }); return () => teardown(); }
+    if (id && masterById(id)) { const l = masterById(id); const k = MASTERCLASS.indexOf(l); const nx = MASTERCLASS[k + 1]; teardown = lessonPlayer(root, ctx, { track: 'middlegames', lesson: l, back: toHub('middlegames'), backLabel: 'Middlegames', nextLesson: nx ? { name: nx.name, href: `#/learn/middlegames/${nx.id}` } : { name: 'Middlegame Gym', href: '#/learn/middlegames/gym' } }); return () => teardown(); }
     if (id && fastTrackById(id)) { const l = fastTrackById(id); const k = FASTTRACK.indexOf(l); const nx = FASTTRACK[k + 1]; teardown = lessonPlayer(root, ctx, { track: 'middlegames', lesson: l, back: toHub('middlegames'), backLabel: 'Middlegames', nextLesson: nx ? { name: nx.name, href: `#/learn/middlegames/${nx.id}` } : { name: 'Middlegame Gym', href: '#/learn/middlegames/gym' } }); return () => teardown(); }
     if (id && middlegameById(id)) { teardown = guidedLesson(root, ctx, 'middlegames', middlegameById(id), toHub('middlegames')); return () => teardown(); }
     root.append(learnNav('middlegames'), middlegameList()); return;
@@ -121,7 +123,7 @@ export default async function learnPage(view, ctx) {
 
   function hub() {
     const op = OPENINGS.reduce((a, c) => a + courseProgress(c), 0) / OPENINGS.length;
-    const st = frac(STRATEGY, 'strategy'), bs = frac(BASICS, 'basics'), tc = frac(TACTICS, 'tactics'), en = frac(ENDGAMES, 'endgames'), mg = frac(MIDDLEGAMES.concat(FASTTRACK), 'middlegames');
+    const st = frac(STRATEGY, 'strategy'), bs = frac(BASICS, 'basics'), tc = frac(TACTICS, 'tactics'), en = frac(ENDGAMES, 'endgames'), mg = frac(MIDDLEGAMES.concat(FASTTRACK, MASTERCLASS), 'middlegames');
     const nextBasic = BASICS.find((b) => !done('basics', b.id));
     const tile = (ic, title, text, p, href, meta) => h('a.card.click.tile', { href },
       h('div.tile-top', h('div.course-icon', ic), p != null ? h('span.tile-pct', `${Math.round(p * 100)}%`) : null),
@@ -139,7 +141,7 @@ export default async function learnPage(view, ctx) {
         tile('⚔️', 'Tactics', 'Forks, pins, skewers, mating patterns and more.', tc, '#/learn/tactics', `${TACTICS.length} lessons`),
         tile('🧠', 'Strategy', 'Plans, pawns, files, outposts, king safety.', st, '#/learn/strategy', `${STRATEGY.length} lessons`),
         tile('📖', 'Openings', 'Every main variation, for White and Black.', op, '#/learn/openings', `${OPENINGS.length} openings`),
-        tile('🧭', 'Middlegames', 'Plans and typical structures, scored move by move.', mg, '#/learn/middlegames', `${MIDDLEGAMES.length + FASTTRACK.length} lessons`),
+        tile('🧭', 'Middlegames', 'Plans and typical structures, scored move by move.', mg, '#/learn/middlegames', `${MIDDLEGAMES.length + FASTTRACK.length + MASTERCLASS.length} lessons`),
         tile('🏁', 'Endgames', 'Mating patterns, pawn and rook endings.', en, '#/learn/endgames', `${ENDGAMES.length} lessons`),
         tile('📚', 'Glossary', 'Plain-English terms with a board example.', null, '#/learn/glossary', `${GLOSSARY.length} terms`)),
       h('a.card.click.mt', { href: '#/coach-play' }, h('div.row.nowrapr', h('div.course-icon', '🤝'), h('div.grow', h('b', 'Play a game with Coach'), h('div.small.muted', 'Apply what you learn in a real game. The coach asks questions instead of giving answers, and builds a report of your habits.')), icon('right', 18))),
@@ -207,11 +209,13 @@ export default async function learnPage(view, ctx) {
     const nextFt = FASTTRACK.find((l) => !done('middlegames', l.id));
     const g = store.get().gym || { rounds: 0, best: 0 };
     const row = (e, href, tag) => h('a.card.click.lesson-row', { href }, h('div.row.nowrapr', h('div.course-icon', e.icon), h('div.grow', h('b', e.name), h('div.xs.muted.clamp2', e.summary)), done('middlegames', e.id) ? h('span.tag.good', 'Done') : h('span.tag', tag || e.level)));
-    return h('div', crumb('Middlegames', `${FASTTRACK.length + 1} fast-track steps · ${MIDDLEGAMES.length} scenarios`, frac(MIDDLEGAMES.concat(FASTTRACK), 'middlegames')),
+    return h('div', crumb('Middlegames', `${FASTTRACK.length} fast-track · ${MASTERCLASS.length} masterclass · ${MIDDLEGAMES.length} scenarios`, frac(MIDDLEGAMES.concat(FASTTRACK, MASTERCLASS), 'middlegames')),
       h('div.card.mg-hero', h('div.eyebrow', 'Fast-Track + Masterclass'), h('h3.m0', 'Fix your middlegame — then master it'), h('p.muted.small', 'Start with one routine: what changed, worst piece, pawn-structure plan. Then the Masterclass: breaks, outposts, prophylaxis, the IQP, the Greek Gift, and how Morphy, Fischer, Kasparov, Carlsen, Tal and Nakamura actually play the middlegame.'),
         h('div.row', nextFt ? h('a.btn.primary', { href: `#/learn/middlegames/${nextFt.id}` }, ftDone ? `Continue: ${nextFt.name}` : 'Start lesson 1') : h('a.btn.primary', { href: '#/learn/middlegames/gym' }, 'Train in the Gym'), h('span.small.muted', `${ftDone}/${FASTTRACK.length} lessons`))),
       h('h3', '1. Fast-Track lessons'), h('div.grid.g2.mb', FASTTRACK.map((l, i) => row(l, `#/learn/middlegames/${l.id}`, `${i + 1}`))),
-      h('h3', '2. Middlegame Gym'), h('div.grid.g2.mb', h('a.card.click.lesson-row', { href: '#/learn/middlegames/gym' }, h('div.row.nowrapr', h('div.course-icon', '🏋️'), h('div.grow', h('b', 'Middlegame Gym'), h('div.xs.muted', 'Endless real positions: tap your worst piece, pick the plan, play the move. Engine-judged with the reason.')), h('span.tag', `${g.rounds} rounds`)))),
-      h('h3', '3. Play it out: scenarios with the coach'), h('div.grid.g2', MIDDLEGAMES.map((e) => row(e, `#/learn/middlegames/${e.id}`))));
+      h('h3', '2. Masterclass: think like the greats'), h('div.small.muted.mb', 'Kasparov, Fischer, Morphy, Tal, Carlsen and Nakamura — one idea each, on real positions, with the attacker/defender meter.'),
+      ...MASTER_PARTS.flatMap((pt, pi) => [h('div.xs.muted', pt), h('div.grid.g2.mb', MASTERCLASS.filter((l) => l.part === pi).map((l) => row(l, `#/learn/middlegames/${l.id}`, l.time)))]),
+      h('h3', '3. Middlegame Gym'), h('div.grid.g2.mb', h('a.card.click.lesson-row', { href: '#/learn/middlegames/gym' }, h('div.row.nowrapr', h('div.course-icon', '🏋️'), h('div.grow', h('b', 'Middlegame Gym'), h('div.xs.muted', 'Endless real positions: tap your worst piece, pick the plan, play the move. Engine-judged with the reason.')), h('span.tag', `${g.rounds} rounds`)))),
+      h('h3', '4. Play it out: scenarios with the coach'), h('div.grid.g2', MIDDLEGAMES.map((e) => row(e, `#/learn/middlegames/${e.id}`))));
   }
 }

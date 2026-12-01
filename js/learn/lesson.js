@@ -21,6 +21,7 @@ import { describeMove } from '../coach.js';
 import { moveInsight, narrateInsight } from '../insight.js';
 import { trackPlan } from '../plan.js';
 import { playChip, revealBelow, isPhone } from '../playout.js';
+import { countAttack } from '../attackcount.js';
 
 const COLORS = { g: '#5fc88f', r: '#ef6b6b', b: '#62b8ff', y: '#f2b84b' };
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -172,6 +173,7 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
     titleEl.classList.toggle('hidden', !st.title);
     if (st.text) coachBox.replaceChildren(h('div.coach-line', h('div.coach-avatar', icon('sparkle', 18)), h('div.coach-text', ...rich(st.text))));
     if (st.t !== 'say' || st.fen) loadFen(st.fen || (st.t === 'say' ? chess.fen() : undefined), st); else { board.setArrows(arrowsOf(st.arrows)); board.setMarks(marksOf(st)); }
+    if (st.meter) showMeter(st);
     if (st.t === 'say') runSay(st);
     else if (st.t === 'move') runMove(st);
     else if (st.t === 'squares') runSquares(st);
@@ -181,6 +183,18 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
     updateChrome();
     if (isPhone()) window.scrollTo({ top: 0 });
     if (idx > (saved.step || 0)) { mark(track, lesson.id, () => ({ step: idx })); saved.step = idx; }
+  }
+
+  /** Kasparov's count: show attackers vs defenders around the king named by st.meter ('w' or 'b'). */
+  function showMeter(st) {
+    let r = null; try { r = countAttack(chess.fen(), st.meter); } catch (e) { r = null; }
+    if (!r) return;
+    const marks = { ...marksOf(st) };
+    r.attackers.forEach((s) => { marks[s] = 'warn'; }); r.defenders.forEach((s) => { marks[s] = 'info'; });
+    board.setMarks(marks);
+    const tile = (n, label, cls) => h('div.meter-tile', { class: cls }, h('b', String(n)), h('span', label));
+    coachBox.append(h('div.meter', h('div.meter-row', tile(r.attackers.length, 'attackers', 'att'), h('div.meter-vs', 'vs'), tile(r.defenders.length, 'defenders', 'def')),
+      h('div.small.muted', `Red squares: attackers (${r.attackers.join(', ') || 'none'}). Blue squares: defenders (${r.defenders.join(', ') || 'none'}).`), h('div.small', r.text)));
   }
 
   function complete(extra) {
