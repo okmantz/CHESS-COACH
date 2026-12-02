@@ -8,6 +8,7 @@ import { miniBoard } from '../miniboard.js';
 import { sansText } from '../pvutil.js';
 import { courseProgress, lineStats } from './opening.js';
 import { recommendOpenings } from '../journey.js';
+import { repertoireMap } from './repertoiremap.js';
 
 /** How many plies of the course's first line to play to reach the picture that shows its character. */
 const SETUP_PLY = {
@@ -36,14 +37,14 @@ const SORTS = [['recommended', 'Best for me'], ['level', 'Easiest first'], ['nam
 
 function view() {
   const v = (store.get().settings.openingsView) || {};
-  return { side: v.side || 'all', level: v.level || 'all', sort: v.sort || 'recommended', q: '' };
+  return { side: v.side || 'all', level: v.level || 'all', sort: v.sort || 'recommended', view: v.view || 'list', q: '' };
 }
-function saveView(f) { store.update((s) => { s.settings.openingsView = { side: f.side, level: f.level, sort: f.sort }; }); }
+function saveView(f) { store.update((s) => { s.settings.openingsView = { side: f.side, level: f.level, sort: f.sort, view: f.view }; }); }
 
 export function openingHub({ crumb, searchInput }) {
   const f = view();
   const list = h('div'), recBox = h('div');
-  const sideSeg = h('div.seg.seg-fill'), levelRow = h('div.chip-row'), sortRow = h('div.chip-row');
+  const sideSeg = h('div.seg.seg-fill'), levelRow = h('div.chip-row'), sortRow = h('div.chip-row'), viewSeg = h('div.seg.seg-fill');
   const rating = store.get().rating.value || 600;
   const myLevel = rating < 1000 ? 'Beginner' : rating < 1500 ? 'Intermediate' : 'Advanced';
 
@@ -71,9 +72,12 @@ export function openingHub({ crumb, searchInput }) {
   };
 
   const draw = () => {
+    viewSeg.replaceChildren(...[['list', 'All openings'], ['map', 'Repertoire map']].map(([k, l]) => h('button', { class: k === f.view ? 'active' : '', onclick: () => { f.view = k; saveView(f); draw(); } }, l)));
     sideSeg.replaceChildren(...SIDES.map(([k, l]) => { const n = OPENINGS.filter((c) => k === 'all' || c.side === k).length; return h('button', { class: k === f.side ? 'active' : '', onclick: () => { f.side = k; saveView(f); draw(); } }, `${l} · ${n}`); }));
+    levelRow.style.display = sortRow.style.display = f.view === 'map' ? 'none' : '';
     levelRow.replaceChildren(...['all', 'Beginner', 'Intermediate', 'Advanced'].map((k) => h('button.learn-chip', { class: k === f.level ? 'active' : '', onclick: () => { f.level = k; saveView(f); draw(); } }, k === 'all' ? 'Any level' : k)));
     sortRow.replaceChildren(h('span.xs.muted', 'Sort:'), ...SORTS.map(([k, l]) => h('button.learn-chip', { class: k === f.sort ? 'active' : '', onclick: () => { f.sort = k; saveView(f); draw(); } }, l)));
+    if (f.view === 'map') { recBox.replaceChildren(); list.replaceChildren(repertoireMap({ side: f.side })); return; }
     const q = f.q.trim().toLowerCase();
     const match = (c) => (f.side === 'all' || c.side === f.side) && (f.level === 'all' || c.level === f.level) && (!q || `${c.name} ${c.tagline} ${c.lines.map((l) => l.name).join(' ')}`.toLowerCase().includes(q));
     // recommendations (only when nothing is being searched)
@@ -88,5 +92,5 @@ export function openingHub({ crumb, searchInput }) {
   };
   draw();
   return h('div', crumb('Openings', `${OPENINGS.length} openings`, OPENINGS.reduce((a, c) => a + courseProgress(c), 0) / OPENINGS.length),
-    h('div.filters', searchInput('Search openings — Sicilian, Italian, d4…', (v) => { f.q = v; draw(); }), sideSeg, levelRow, sortRow), recBox, list);
+    h('div.filters', viewSeg, searchInput('Search openings — Sicilian, Italian, d4…', (v) => { f.q = v; if (f.view === 'map' && v.trim()) { f.view = 'list'; saveView(f); } draw(); }), sideSeg, levelRow, sortRow), recBox, list);
 }

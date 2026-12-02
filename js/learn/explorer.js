@@ -7,7 +7,8 @@ import { Chess } from '../../vendor/chess.js';
 import * as store from '../store.js';
 import { h, icon, toast } from '../ui.js';
 import { Board } from '../board.js';
-import { buildTree, isLearnerPly, parseLine, PLANS } from '../data/openings.js';
+import { buildTree, isLearnerPly, parseLine } from '../data/openings.js';
+import { stagePlan, stageText, outcomeOf } from './stageplan.js';
 import { ECO } from '../data/eco.js';
 import { bookName, fmtEval } from '../analysis.js';
 import { searchPosition, judgeMove } from '../judge.js';
@@ -312,7 +313,7 @@ export function explorer(root, ctx, course, opts) {
       const node = treeNode(); if (node && node.lineIds.length && opts.record) node.lineIds.forEach((li) => opts.record(course.id, li, true));
     } else store.update((s) => { const c = s.lessons.openings[course.id] || (s.lessons.openings[course.id] = { lines: {} }); c.quiz = (c.quiz || 0) + 1; });
     sfx(clean ? 'win' : 'good');
-    const plan = (() => { const node = treeNode(); const li = node && node.lineIds[0]; return li != null ? (course.lines[li].plan || PLANS[`${course.id}:${li}`]) : null; })();
+    const plan = (() => { try { const node = treeNode(); const li = node && node.lineIds[0]; const out = li != null ? outcomeOf(course.lines[li].plan) : ''; return [out, stageText(stagePlan(chess.fen(), learner))].filter(Boolean).join(' ') || null; } catch (e) { return null; } })();
     say(h('div', h('b', clean ? 'Clean run!' : `Finished with ${mistakes} slip${mistakes === 1 ? '' : 's'}.`), ` ${reason} You played ${Math.ceil(n / 2)} moves${name ? ` of the ${name}` : ''}.`, plan ? h('p.small', `What next? ${plan}`) : null,
       h('div.row.mt-s', h('button.btn.primary.small', { onclick: () => reset() }, icon('repeat', 15), 'Another variation'), h('button.btn.small', { onclick: () => setXpMode('explore') }, 'Explore from here'))), clean ? 'good' : '');
   }
