@@ -4,7 +4,7 @@ import * as store from '../store.js';
 import { h, icon, toast, modal, confirmDialog, avatar, fmtTime, pageHead } from '../ui.js';
 import { Board } from '../board.js';
 import { LEVELS, levelByN, botMove, botWantsToResign, botAcceptsDraw } from '../bot.js';
-import { updateRating, rankOf, PROVISIONAL_GAMES } from '../rating.js';
+import { updateRating, rankOf, PROVISIONAL_GAMES, explainChange } from '../rating.js';
 import { legalTargetsFor, checkSquare, gameOverReason, uciOf, engineSafe } from '../chessutil.js';
 import { playerBar, moveList } from '../components.js';
 import { opponentStage, coachDock, moveStrip } from '../gameui.js';
@@ -372,11 +372,12 @@ function gameView(view, ctx, cfg, resume, back, rematch) {
     const score = outcome === 'win' ? 1 : outcome === 'draw' ? 0.5 : 0;
     const result = outcome === 'draw' ? '1/2-1/2' : (outcome === 'win') === (me === 'w') ? '1-0' : '0-1';
     const rated = st.rated && !st.helped && chess.history().length >= 4;
-    let delta = 0, newR = store.get().rating.value;
+    let delta = 0, newR = store.get().rating.value, note = '';
     if (rated) {
       const rs = store.get().rating;
       const u = updateRating(rs.value, rs.games, L.elo, score);
       delta = u.delta; newR = u.rating;
+      note = explainChange(u, { oppName: L.who, oppElo: L.elo, rating: rs.value, score });
       store.update((s) => { s.rating.value = u.rating; s.rating.games++; s.rating.peak = Math.max(s.rating.peak, u.rating); s.rating.history.push({ t: Date.now(), r: Math.round(u.rating), opp: L.elo, score }); if (s.rating.history.length > 400) s.rating.history.shift(); });
     }
     const sans = chess.history();
@@ -391,10 +392,10 @@ function gameView(view, ctx, cfg, resume, back, rematch) {
     sfx(outcome === 'win' ? 'win' : 'end');
     ctx.refreshChrome();
     { const fin = react(L.n, { over: outcome === 'win' ? 'lose' : outcome === 'loss' ? 'win' : 'draw' }); if (fin) stage.say(fin.text, { mood: fin.mood }); }
-    showResult(outcome, reason, rated, delta, newR, id, crowns);
+    showResult(outcome, reason, rated, delta, newR, id, crowns, note);
   }
 
-  function showResult(outcome, reason, rated, delta, newR, id, crowns = 0) {
+  function showResult(outcome, reason, rated, delta, newR, id, crowns = 0, note = '') {
     const rs = store.get().rating;
     const deb = debriefPanel(ctx, id, { onNavigate: () => m && m.close() });
     const title = outcome === 'win' ? 'You won!' : outcome === 'draw' ? 'Draw' : 'You lost';
@@ -404,7 +405,8 @@ function gameView(view, ctx, cfg, resume, back, rematch) {
       h('h2', title), h('div.muted', `by ${reason}`),
       outcome === 'win' ? crownBanner(crowns) : null,
       rated ? h('div.card.flat', h('div.big-num', { style: { color: delta >= 0 ? 'var(--good)' : 'var(--bad)' } }, `${delta >= 0 ? '+' : ''}${Math.round(delta)}`),
-        h('div', `New rating: `, h('b', String(Math.round(newR))), rs.games <= PROVISIONAL_GAMES ? h('span.muted', ` · provisional (${rs.games}/${PROVISIONAL_GAMES})`) : null)) :
+        h('div', `New rating: `, h('b', String(Math.round(newR))), rs.games <= PROVISIONAL_GAMES ? h('span.muted', ` · provisional (${rs.games}/${PROVISIONAL_GAMES})`) : null),
+        note ? h('div.small.muted.mt-s', note) : null) :
         h('div.small.muted', st.helped || st.undone ? 'Unrated — hints or takebacks were used.' : 'Unrated game.'),
       deb.el,
       h('div.col', h('a.btn.primary.block', { href: `#/analyze?game=${id}`, onclick: () => m.close() }, icon('search', 18), 'Analyze with coach'),
