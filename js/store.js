@@ -1,6 +1,6 @@
 // Persistent "memory": profile, settings, rating, games, mistakes, puzzle stats, lesson progress.
 // Everything lives in the browser's localStorage (no server). Export/Import JSON makes it portable.
-import { START_RATING } from './rating.js';
+import { START_RATING, updatePuzzleRating } from './rating.js';
 
 const KEY = 'chesscoach.v1';
 const listeners = new Set();
@@ -139,9 +139,9 @@ export function recordPuzzle(theme, solved, puzzleId, puzzleRating) {
     p.attempts++; if (solved) { p.solved++; p.streak++; p.bestStreak = Math.max(p.bestStreak, p.streak); } else p.streak = 0;
     const themes = Array.isArray(theme) ? theme : [theme];
     for (const th of themes) { const t = p.themes[th] || (p.themes[th] = { attempts: 0, solved: 0 }); t.attempts++; if (solved) t.solved++; }
-    // Elo-style puzzle rating
-    const exp = 1 / (1 + Math.pow(10, ((puzzleRating || p.rating) - p.rating) / 400));
-    p.rating = Math.max(400, Math.round(p.rating + 24 * ((solved ? 1 : 0) - exp)));
+    // adaptive Elo-style puzzle rating (see rating.js): easy or repeated puzzles pay nothing
+    const again = !!(puzzleId && p.seen[puzzleId] && p.seen[puzzleId].ok);
+    p.rating = updatePuzzleRating(p.rating, p.attempts - 1, puzzleRating, !!solved, { again });
     if (puzzleId) p.seen[puzzleId] = { ok: solved ? 1 : 0, t: Date.now() };
   });
   logActivity('puzzles');

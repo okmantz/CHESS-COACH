@@ -68,6 +68,7 @@ function genericIdea(before, after, mv) {
   const m = mv.color, e = opp(m), san = mv.san;
   const at = (sq, type, color) => { const p = before.get(sq); return !!p && p.type === type && p.color === color; };
   const hasPieceAfter = (sq, type, color) => { const p = after.get(sq); return !!p && p.type === type && p.color === color; };
+  const hasPawnAfter = (sq, color) => hasPieceAfter(sq, 'p', color);
   // prophylaxis against a pin: h3 / h6 (or a3/a6) before the opponent's bishop can pin the knight
   if (mv.piece === 'p' && mv.from === (m === 'w' ? 'h2' : 'h7') && mv.to === (m === 'w' ? 'h3' : 'h6')) {
     const bishopHome = at(m === 'w' ? 'c8' : 'c1', 'b', e);
@@ -80,15 +81,31 @@ function genericIdea(before, after, mv) {
   }
   if (san === 'c3' && m === 'w' && at('d2', 'p', 'w') && !at('d4', 'p', 'w')) return 'Prepares d4 to build a full pawn centre, and gives the queen\'s bishop and queen a retreat square.';
   if (san === 'c6' && m === 'b' && at('d7', 'p', 'b')) return 'Prepares ...d5 and gives the queen the c7 square.';
-  if (san === 'Re1' || san === 'Rfe1') return 'Puts the rook on the e-file, defending the e4 pawn and supporting a later d4 or e5.';
-  if (san === 'Re8' || san === 'Rfe8') return 'The rook takes the e-file, backing up the e5 pawn.';
+  if ((san === 'Re1' || san === 'Rfe1' || san === 'Rae1') && m === 'w') {
+    const bits = [];
+    if (hasPawnAfter('e4', 'w')) bits.push('defending the e4 pawn');
+    const later = [];
+    if (!hasPawnAfter('d4', 'w') && (hasPawnAfter('d2', 'w') || hasPawnAfter('d3', 'w'))) later.push('d4');
+    if (hasPawnAfter('e4', 'w') && !after.get('e5')) later.push('e5');
+    if (later.length) bits.push(`supporting a later ${later.join(' or ')}`);
+    return `Puts the rook on the e-file${bits.length ? `, ${bits.join(' and ')}` : ''}.`;
+  }
+  if ((san === 'Re8' || san === 'Rfe8' || san === 'Rae8') && m === 'b') {
+    const bits = [];
+    if (hasPawnAfter('e5', 'b')) bits.push('backing up the e5 pawn');
+    const later = [];
+    if (!hasPawnAfter('d5', 'b') && (hasPawnAfter('d7', 'b') || hasPawnAfter('d6', 'b'))) later.push('...d5');
+    if (hasPawnAfter('e5', 'b') && !after.get('e4')) later.push('...e4');
+    if (later.length) bits.push(`supporting a later ${later.join(' or ')}`);
+    return `The rook takes the e-file${bits.length ? `, ${bits.join(' and ')}` : ''}.`;
+  }
   if ((san === 'Nbd2') && m === 'w') return 'Brings the last minor piece into play without blocking the c-pawn; from d2 the knight supports e4 and can reroute via f1.';
   if ((san === 'Nbd7') && m === 'b') return 'Brings the last minor piece into play and supports the knight on f6 and the e5 pawn.';
   if (san === 'Rc1' || san === 'Rc8') return `The rook takes the c-file, where queenside pawn breaks will open lines.`;
   if (san === 'Rad1' || san === 'Rfd1') return 'A rook to the d-file: the centre is where the game will be decided.';
   if (san === 'Rad8' || san === 'Rfd8') return 'A rook to the d-file, eyeing the centre and the d4 pawn.';
-  if (san === 'Qe2' && m === 'w') return 'The queen supports e4, connects the rooks after castling and stays flexible.';
-  if (san === 'Qc2' && m === 'w') return 'The queen takes the c2 post: it backs up e4 or the c-file and lets the d1 rook join the centre.';
+  if (san === 'Qe2' && m === 'w') return 'The queen supports the e4 square, stays out of the way of the d-pawn and keeps the back rank clear for the rooks.';
+  if (san === 'Qc2' && m === 'w') return 'The queen takes the c2 post: it backs up the e4 square and the c-file and leaves d1 free for a rook.';
   if (san === 'Qd2' && m === 'w') return 'The queen connects the rooks and lines up with the c1 bishop.';
   if (san === 'Qe7' || san === 'Qd7' || san === 'Qc7') return m === 'b' ? 'The queen steps to a safe, flexible square, connecting the rooks and watching the centre.' : null;
   return null;
