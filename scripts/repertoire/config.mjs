@@ -125,3 +125,46 @@ export const SEEDS = {
     'd4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Bd3 Nbd7 O-O e5 Be3 Ng4 Bg5 Qe8',
   ],
 };
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * Coverage courses (js/data/openings5.js): the answers to every first reply. They use a TIGHT learner tolerance and a deeper
+ * verification search; `ban` lists paths the opponent never enters because another course already owns them.
+ * ------------------------------------------------------------------------------------------------------------------ */
+const FIRST_E4 = ['e4 e5', 'e4 c5', 'e4 e6', 'e4 c6', 'e4 d5', 'e4 Nf6'];
+Object.assign(CONFIG, {
+  alapin: { premise: 'e4 c5 c3', tight: true, target: 30, prefer: ['d4', 'Nf3', 'exd5', 'e5', 'Be2', 'O-O', 'Be3', 'Na3', 'Nbd2', 'Bd3', 'h3', 'Bc4'] },
+  'french-advance': { premise: 'e4 e6 d4 d5 e5', tight: true, target: 34, prefer: ['c3', 'Nf3', 'Be2', 'O-O', 'Na3', 'Bd3', 'a3', 'Be3', 'Qd2', 'h4', 'Nbd2', 'Bb5+', 'dxc5'] },
+  'caro-advance': { premise: 'e4 c6 d4 d5 e5', tight: true, target: 32, prefer: ['Nf3', 'Be2', 'O-O', 'c3', 'Na3', 'Be3', 'Nbd2', 'h4', 'Nh3', 'Bd3', 'Bxf5'] },
+  'scandi-white': { premise: 'e4 d5 exd5', tight: true, target: 30, prefer: ['Nc3', 'd4', 'Nf3', 'Bc4', 'c4', 'Be2', 'Bd2', 'Ne5', 'Bf4', 'Bd3'] },
+  'pirc-white': { premise: 'e4 d6 d4 Nf6 Nc3', tight: true, target: 34, prefer: ['Be3', 'Qd2', 'Bd3', 'f3', 'O-O-O', 'h4', 'Nf3', 'Be2', 'Bc4', 'Bg5', 'Nge2'] },
+  'alekhine-white': { premise: 'e4 Nf6 e5 Nd5 d4', tight: true, target: 32, prefer: ['Nf3', 'c4', 'Bc4', 'Nc3', 'Be2', 'h3', 'O-O', 'Nbd2', 'Bg5', 'Qe2', 'a4'] },
+  'e4-rare-white': { premise: 'e4', tight: true, target: 40, ban: [...FIRST_E4, 'e4 d6 d4 Nf6'], prefer: ['d4', 'Nc3', 'Nf3', 'Be3', 'Qd2', 'Be2', 'Bd3', 'O-O', 'f4', 'Bc4', 'h3', 'e5'] },
+  'london-rare': { premise: 'd4', tight: true, target: 36, ban: ['d4 d5', 'd4 Nf6', 'd4 e6', 'd4 c6'], prefer: ['Nf3', 'Bf4', 'e3', 'c3', 'Nbd2', 'Bd3', 'h3', 'Qb3', 'Qc2', 'Ne5', 'O-O', 'c4'] },
+  'english-rare': { premise: 'c4', tight: true, target: 36, ban: ['c4 e5', 'c4 c5', 'c4 Nf6', 'c4 e6'], prefer: ['Nc3', 'g3', 'Bg2', 'Nf3', 'O-O', 'd3', 'e3', 'a3', 'Rb1', 'b4', 'd4', 'cxd5'] },
+  'anti-sicilian': { premise: 'e4 c5', tight: true, target: 34, ban: ['e4 c5 Nf3 d6 d4', 'e4 c5 Nf3 e6 d4', 'e4 c5 Nf3 Nc6 d4', 'e4 c5 d4 cxd4 Nf3', 'e4 c5 Nf3 d6 Bb5+ Bd7 Bxd7+ Nxd7 d4'], prefer: ['d6', 'Nf6', 'Nc6', 'g6', 'e6', 'd5', 'Bd7', 'Bg7', 'O-O', 'dxc3', 'Qb6', 'cxd4'] },
+  'french-sidelines': { premise: 'e4 e6', tight: true, target: 30, ban: ['e4 e6 d4 d5 Nc3', 'e4 e6 d4 d5 e5', 'e4 e6 d4 d5 exd5', 'e4 e6 d4 d5 Nd2', 'e4 e6 Nc3 d5 d4'], prefer: ['d5', 'c5', 'Nc6', 'Nf6', 'Be7', 'O-O', 'dxe4', 'Bd6', 'Qd7', 'b6', 'Bb7'] },
+  'caro-sidelines': { premise: 'e4 c6', tight: true, target: 30, ban: ['e4 c6 d4 d5 Nc3', 'e4 c6 d4 d5 e5', 'e4 c6 d4 d5 exd5', 'e4 c6 d4 d5 Nd2', 'e4 c6 Nc3 d5 d4'], prefer: ['d5', 'Bf5', 'Nf6', 'e6', 'Be7', 'dxe4', 'Nd7', 'Bg4', 'O-O', 'Qb6', 'c5'] },
+  'open-game-black': { premise: 'e4 e5', tight: true, target: 40, ban: ['e4 e5 Nf3 Nc6 Bc4', 'e4 e5 Nf3 Nf6'], prefer: ['Nc6', 'a6', 'Nf6', 'Be7', 'b5', 'd6', 'O-O', 'Bc5', 'exd4', 'Nxd4', 'Bb7', 'd5'] },
+  'd4-d5-sidelines': { premise: 'd4 d5', tight: true, target: 36, ban: ['d4 d5 c4'], prefer: ['Nf6', 'c5', 'e6', 'Bf5', 'Bg4', 'Nc6', 'c6', 'Bd6', 'Qb6', 'Nbd7', 'Be7', 'O-O', 'h6'] },
+  'd4-nf6-sidelines': { premise: 'd4 Nf6', tight: true, target: 36, ban: ['d4 Nf6 c4'], prefer: ['d5', 'e6', 'c5', 'Ne4', 'g6', 'Bg7', 'Bd6', 'O-O', 'Bb4+', 'Nc6', 'b6', 'Bb7', 'Be7', 'd6', 'c6'] },
+  'flank-black': { premise: '', tight: true, target: 36, ban: ['e4', 'd4'], prefer: ['d5', 'e5', 'Nf6', 'c5', 'g6', 'Bg7', 'Nc6', 'Be7', 'O-O', 'e6', 'c6'] },
+});
+
+Object.assign(SEEDS, {
+  alapin: ['e4 c5 c3 d5', 'e4 c5 c3 Nf6', 'e4 c5 c3 e6', 'e4 c5 c3 d6', 'e4 c5 c3 Nc6', 'e4 c5 c3 g6', 'e4 c5 c3 Qa5', 'e4 c5 c3 e5', 'e4 c5 c3 b6', 'e4 c5 c3 d5 exd5 Qxd5', 'e4 c5 c3 d5 exd5 Nf6'],
+  'french-advance': ['e4 e6 d4 d5 e5 c5', 'e4 e6 d4 d5 e5 b6', 'e4 e6 d4 d5 e5 Nc6', 'e4 e6 d4 d5 e5 Qd7'],
+  'caro-advance': ['e4 c6 d4 d5 e5 Bf5', 'e4 c6 d4 d5 e5 e6', 'e4 c6 d4 d5 e5 c5', 'e4 c6 d4 d5 e5 Qb6', 'e4 c6 d4 d5 e5 Bg4', 'e4 c6 d4 d5 e5 Nd7'],
+  'scandi-white': ['e4 d5 exd5 Qxd5', 'e4 d5 exd5 Nf6', 'e4 d5 exd5 c6', 'e4 d5 exd5 Qxd5 Nc3 Qa5', 'e4 d5 exd5 Qxd5 Nc3 Qd6', 'e4 d5 exd5 Qxd5 Nc3 Qd8', 'e4 d5 exd5 Qxd5 Nc3 Qe5+'],
+  'pirc-white': ['e4 d6 d4 Nf6 Nc3 g6', 'e4 d6 d4 Nf6 Nc3 e5', 'e4 d6 d4 Nf6 Nc3 c6', 'e4 d6 d4 Nf6 Nc3 Nbd7', 'e4 d6 d4 Nf6 Nc3 Bg4', 'e4 d6 d4 Nf6 Nc3 c5', 'e4 d6 d4 Nf6 Nc3 e6'],
+  'alekhine-white': ['e4 Nf6 e5 Nd5 d4 d6', 'e4 Nf6 e5 Nd5 d4 g6', 'e4 Nf6 e5 Nd5 d4 c6', 'e4 Nf6 e5 Nd5 d4 e6', 'e4 Nf6 e5 Nd5 d4 Nb6', 'e4 Nf6 e5 Nd5 d4 Nc6'],
+  'e4-rare-white': ['e4 g6', 'e4 Nc6', 'e4 b6', 'e4 a6', 'e4 b5', 'e4 f5', 'e4 Nh6', 'e4 h6', 'e4 d6', 'e4 a5', 'e4 g5', 'e4 Na6', 'e4 f6', 'e4 g6 d4 Bg7', 'e4 g6 d4 d6', 'e4 Nc6 Nf3 d6', 'e4 Nc6 d4 d5', 'e4 d6 d4 g6', 'e4 d6 d4 e5', 'e4 d6 d4 Nd7', 'e4 d6 d4 c6'],
+  'london-rare': ['d4 c5', 'd4 f5', 'd4 g6', 'd4 d6', 'd4 Nc6', 'd4 e5', 'd4 b6', 'd4 Na6', 'd4 a6', 'd4 h6', 'd4 b5', 'd4 c5 Nf3', 'd4 f5 Bg5', 'd4 g6 Nf3', 'd4 d6 Nf3'],
+  'english-rare': ['c4 c6', 'c4 d5', 'c4 g6', 'c4 f5', 'c4 b6', 'c4 Nc6', 'c4 d6', 'c4 b5', 'c4 a6', 'c4 h6', 'c4 g5', 'c4 d5 cxd5 Nf6', 'c4 d5 cxd5 Qxd5', 'c4 c6 Nf3 d5'],
+  'anti-sicilian': ['e4 c5 c3', 'e4 c5 Nc3', 'e4 c5 f4', 'e4 c5 d3', 'e4 c5 g3', 'e4 c5 b3', 'e4 c5 Ne2', 'e4 c5 Bc4', 'e4 c5 d4 cxd4 c3', 'e4 c5 Nf3 d6 Bb5+', 'e4 c5 Nf3 d6 c3', 'e4 c5 Nf3 d6 Nc3', 'e4 c5 Nf3 d6 g3', 'e4 c5 Nf3 d6 d3', 'e4 c5 Nf3 d6 Bc4', 'e4 c5 Nf3 d6 b3'],
+  'french-sidelines': ['e4 e6 d3', 'e4 e6 Nf3', 'e4 e6 Qe2', 'e4 e6 c4', 'e4 e6 b3', 'e4 e6 Nc3', 'e4 e6 f4', 'e4 e6 g3', 'e4 e6 Bc4', 'e4 e6 d4 d5 Bd3', 'e4 e6 d4 d5 Nf3', 'e4 e6 d4 d5 f3', 'e4 e6 d4 d5 c4'],
+  'caro-sidelines': ['e4 c6 Nc3', 'e4 c6 d3', 'e4 c6 c4', 'e4 c6 Nf3', 'e4 c6 Bc4', 'e4 c6 g3', 'e4 c6 b3', 'e4 c6 Qf3', 'e4 c6 d4 d5 f3', 'e4 c6 d4 d5 Bd3', 'e4 c6 d4 d5 Nf3', 'e4 c6 d4 d5 c4'],
+  'open-game-black': ['e4 e5 Nf3 Nc6 Bb5', 'e4 e5 Nf3 Nc6 d4', 'e4 e5 Nf3 Nc6 Nc3', 'e4 e5 Nf3 Nc6 d3', 'e4 e5 Nf3 Nc6 c3', 'e4 e5 Nc3', 'e4 e5 Bc4', 'e4 e5 f4', 'e4 e5 d4', 'e4 e5 Qh5', 'e4 e5 d3', 'e4 e5 Ne2', 'e4 e5 Nf3 Nc6 Bb5 a6'],
+  'd4-d5-sidelines': ['d4 d5 Nf3', 'd4 d5 Bf4', 'd4 d5 Bg5', 'd4 d5 e3', 'd4 d5 Nc3', 'd4 d5 c3', 'd4 d5 f4', 'd4 d5 g3', 'd4 d5 Nd2', 'd4 d5 h3', 'd4 d5 Nf3 Nf6 Bf4', 'd4 d5 Nf3 Nf6 e3', 'd4 d5 Nf3 Nf6 Bg5'],
+  'd4-nf6-sidelines': ['d4 Nf6 Bg5', 'd4 Nf6 Nf3', 'd4 Nf6 Bf4', 'd4 Nf6 Nc3', 'd4 Nf6 g3', 'd4 Nf6 e3', 'd4 Nf6 f3', 'd4 Nf6 Nd2', 'd4 Nf6 h3', 'd4 Nf6 Nf3 e6', 'd4 Nf6 Nf3 g6'],
+  'flank-black': ['Nf3', 'c4', 'g3', 'b3', 'f4', 'Nc3', 'b4', 'e3', 'd3', 'c3', 'a3', 'Nh3', 'g4', 'h4', 'a4', 'Na3', 'Nf3 d5 g3', 'Nf3 d5 c4', 'Nf3 d5 d4', 'Nf3 d5 b3', 'c4 e5 Nc3', 'c4 Nf6 Nc3', 'c4 e5 g3'],
+});
