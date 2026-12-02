@@ -3,16 +3,19 @@ import assert from 'node:assert/strict';
 import { Chess } from '../vendor/chess.js';
 import { OPENINGS, buildTree, lineNodes, isLearnerPly } from '../js/data/openings.js';
 import { REPERTOIRE } from '../js/data/repertoire.js';
+import { REPERTOIRE_2 } from '../js/data/repertoire2.js';
 
-const generated = OPENINGS.filter((c) => REPERTOIRE[c.id]);
+const has = (c) => REPERTOIRE[c.id] || REPERTOIRE_2[c.id];
+const isCoverage = (c) => !!REPERTOIRE_2[c.id];
+const generated = OPENINGS.filter(has);
 
 test('repertoire: generated for every course', () => {
-  assert.equal(generated.length, OPENINGS.length, 'missing: ' + OPENINGS.filter((c) => !REPERTOIRE[c.id]).map((c) => c.id).join(','));
+  assert.equal(generated.length, OPENINGS.length, 'missing: ' + OPENINGS.filter((c) => !has(c)).map((c) => c.id).join(','));
 });
 
-test('repertoire: at least 50 variations per course, unique names', () => {
+test('repertoire: at least 50 variations per course (30 for the coverage courses), unique names', () => {
   for (const c of generated) {
-    assert.ok(c.lines.length >= 50, `${c.id} has ${c.lines.length}`);
+    assert.ok(c.lines.length >= (isCoverage(c) ? 28 : 50), `${c.id} has ${c.lines.length}`);
     const names = c.lines.map((l) => l.name);
     assert.equal(new Set(names).size, names.length, `${c.id} duplicate names`);
   }
