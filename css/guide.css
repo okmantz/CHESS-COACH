@@ -118,3 +118,23 @@ a.card.opening-card.with-thumb, .opening-card.with-thumb { display: grid; grid-t
 .xp-plan summary { font-weight: 750; cursor: pointer; margin-bottom: 6px; }
 .xp-plan ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
 @media (max-width: 760px) { .xp-main { display: grid; grid-template-columns: auto 1fr auto auto; } .xp-main .xp-meta { grid-column: 2; } }
+
+
+/* ---- Repertoire map + stage plan (Learn > Openings) ---- */
+.map-track h3 { font-size: 1.05rem; }
+.map-group { padding: 10px 0; border-top: 1px solid var(--border-soft); }
+.map-group:first-of-type { border-top: 0; }
+.map-group-name { font-size: .95rem; }
+.map-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.map-or { white-space: nowrap; }
+.map-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 5px 12px; border-radius: 99px; border: 1px solid var(--border-soft); background: var(--surface-2); color: var(--text); font-size: .85rem; font-weight: 650; text-decoration: none; }
+.map-chip:hover { border-color: var(--accent); }
+.map-chip.done { border-color: var(--good); }
+.map-chip.also { border-style: dashed; }
+.map-chip-plus { font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; color: var(--warn); }
+.map-chip-pct { color: var(--muted); font-weight: 600; font-size: .8rem; }
+.map-head b { font-size: 1.05rem; }
+.stage-plan { margin-top: 10px; }
+.stage-box { margin-top: 10px; }
+.stage-list { margin: 6px 0 0; padding-left: 18px; }
+.stage-list li { margin: 5px 0; font-size: .9rem; line-height: 1.4; }
