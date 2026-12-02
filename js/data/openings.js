@@ -5,6 +5,8 @@
 
 import { MORE_OPENINGS } from './openings2.js';
 import { REPERTOIRE } from './repertoire.js';
+import { REPERTOIRE_2 } from './repertoire2.js';
+import { COVERAGE_OPENINGS } from './openings5.js';
 import { Chess } from '../../vendor/chess.js';
 import { describeMove } from '../openingnotes.js';
 
@@ -143,29 +145,21 @@ const VIENNA_GAMBIT = {
 };
 
 /** Every course with its hand-written spine only (the generator grows variations around it). */
-export const BASE_COURSES = [...BASE_OPENINGS, ...MORE_OPENINGS, VIENNA_GAMBIT];
+export const BASE_COURSES = [...BASE_OPENINGS, ...MORE_OPENINGS, VIENNA_GAMBIT, ...COVERAGE_OPENINGS];
 
 /** Merge in the generated repertoire: variations, chapters and per-chapter plans. */
 const withRepertoire = (c) => {
-  const r = REPERTOIRE[c.id];
+  const r = REPERTOIRE[c.id] || REPERTOIRE_2[c.id];
   return r && r.lines && r.lines.length ? { ...c, lines: r.lines, chapters: r.chapters || [] } : c;
 };
 export const OPENINGS = BASE_COURSES.map(withRepertoire);
 
-/** Typical plans after finishing a line, keyed "courseId:lineIndex" (falls back to the course ideas). */
-export const PLANS = {
-  'principles:0': 'You now have a healthy center, both knights and a bishop developed, the king castled and a rook on the e-file. From here: improve your worst piece, keep the center protected, and look for a pawn break with d4 or f4 only when every piece is ready.',
-  'italian:0': 'Typical plans: reroute the knight d2–f1–g3, play for d4 when it is tactically safe, and use the bishop on b3 to keep pressure on f7. Black\'s main counterplay is ...d5 or ...b5 — watch for those breaks.',
-  'ruy-lopez:0': 'Typical plans: the Re1/Nf1–g3 maneuver, a timely d4 to open the center, or Nd2–f1 with kingside play. Keep the pressure on e5; do not hurry to take on c6.',
-  'london:0': 'Typical plans: Ne5 to occupy the strong central outpost, queenside pawn expansion with c4 or an e4 break, and keep the bishop on the b1–h7 diagonal after Bd3.',
-  'queens-gambit:0': 'Typical plans: a minority attack with b4–b5 against the c6 pawn, pressure on the c-file, or e4 to open the center once your pieces are ready.',
-  'sicilian:0': 'Typical plans for Black: counterattack with ...b5 and ...Rc8, or break with ...d5 when White\'s king has gone queenside. Keep your king safe and watch for the Bxb5 sacrifices.',
-  'french:0': 'Typical plans for Black: pressure the d4 pawn with ...Qb6 and ...c4, and later push ...f6 to break the chain. The bad bishop on c8 should be rerouted to b5 or a4.',
-  'caro-kann:0': 'Typical plans for Black: finish development (...Ngf6, ...Be7, ...O-O), trade pieces and use the healthy pawn structure. Break with ...c5 to challenge the center.',
-  'scandinavian:0': 'Typical plans for Black: finish development quickly, castle, and use the c-file and the light-squared bishop. Aim for ...c5 or ...e5 at the right moment.',
-  'qgd:0': 'Typical plans for Black: exchange pieces, free the position with ...e5 or ...c5, and avoid long-term weaknesses. The position is solid and gives few chances for early tactics.',
-  'kings-indian:0': 'Typical plans for Black: ...f5 and a kingside pawn storm when the center is locked, or ...c6 and ...exd4 when White plays d5 too early.',
-};
+/**
+ * (Retired.) Fixed "typical plans" text used to be shown at the end of a line whatever the position, which produced advice such as
+ * "push d3 and develop the queen" after d3 was played and the queens were traded. Plans are now generated from the board:
+ * see js/learn/stageplan.js. The export stays so older imports do not break.
+ */
+export const PLANS = {};
 
 /* ---------------------------------------------------------------- parsing + tree */
 
