@@ -18,7 +18,8 @@ const OUT = path.resolve(flag('out', path.join(here, '..', 'work', 'trees')));
 const CACHE = path.resolve(flag('cache', path.join(here, '..', 'work', 'engine-cache.json')));
 fs.mkdirSync(OUT, { recursive: true });
 const A = makeAnalyzer({ cacheFile: CACHE, depth: 11, movetime: 250, multipv: 8 });
-const AL = makeAnalyzer({ cacheFile: CACHE.replace('.json', '-deep.json'), depth: 13, movetime: 450, multipv: 6 });
+const DEEP = +flag('deep', 13);
+const AL = makeAnalyzer({ cacheFile: CACHE.replace('.json', DEEP === 13 ? '-deep.json' : `-deep${DEEP}.json`), depth: DEEP, movetime: DEEP >= 14 ? 600 : 450, multipv: 6 });
 
 const key4 = (fen) => fen.split(' ').slice(0, 4).join(' ');
 const opp = (c) => (c === 'w' ? 'b' : 'w');
@@ -30,12 +31,16 @@ function sanOfUci(fen, uci) { try { const ch = new Chess(fen); return moveFromUc
 async function buildCourse(course, cfg) {
   const side = course.side;
   const target = +flag('target', cfg.target || (cfg.focus ? FOCUS_TARGET : DEFAULT_TARGET));
-  const premise = cfg.premise.split(' ');
+  const premise = cfg.premise ? cfg.premise.split(' ') : [];
   const P = premise.length;
   const focus = !!cfg.focus;
   const maxPly = focus ? Math.max(26, P + 18) : Math.max(22, P + 14);
   const chainLen = focus ? 14 : 12;
   const minEval = side === 'w' ? -45 : -85;           // the learner may stand slightly worse as Black, never as White
+  const tight = !!cfg.tight;                          // new coverage courses: stricter learner tolerance
+  const banned = new Set((cfg.ban || []).map((x) => x.trim()));   // paths the opponent never enters (other courses own them)
+  const pathOf = (node) => { const a = []; for (let n = node; n && n.san; n = n.parent) a.unshift(n.san); return a.join(' '); };
+  const isBanned = (node, san) => banned.size > 0 && banned.has((pathOf(node) + ' ' + san).trim());
   const prefer = new Set(cfg.prefer || []);
   const log = { seedsDropped: [], learnerFixed: [], rejected: 0, traps: 0 };
 
@@ -78,7 +83,7 @@ async function buildCourse(course, cfg) {
     const lines = an.lines; if (!lines.length) return null;
     const best = lines[0].score;
     if (best >= MATE - 2000) return lines[0];
-    const tol = best >= 250 ? 55 : best <= -250 ? 20 : 28;
+    const tol = tight ? (best >= 250 ? 35 : best <= -250 ? 15 : 18) : (best >= 250 ? 55 : best <= -250 ? 20 : 28);
     let cands = lines.filter((l) => best - l.score <= tol);
     let top = null, topScore = -1e9;
     for (const l of cands) {
@@ -110,7 +115,7 @@ async function buildCourse(course, cfg) {
       if (learnerTurn) {
         line = known ? an.lines.find((l) => sanOfUci(fen, l.uci) === known) : null;
         if (!line) line = pickLearner(an, ch, node.ply + 1);
-      } else line = an.lines[0];
+      } else { line = an.lines.find((l) => { const sn = sanOfUci(fen, l.uci); return sn && !isBanned(node, sn); }); if (!line) break; }
       const m = moveFromUci(ch, line.uci);
       const kid = { san: m.san, ply: node.ply + 1, kids: [], fen: key4(ch.fen()), parent: node, ev: povLearner(line.score, turn) };
       if (seen.has(kid.fen)) { break; }   // a transposition: nothing new to learn here
@@ -133,7 +138,8 @@ async function buildCourse(course, cfg) {
       const ln = an.lines.find((l) => sanOfUci(fen, l.uci) === kid.san);
       const best = an.lines[0] ? an.lines[0].score : 0;
       const loss = ln ? best - ln.score : null;
-      const bad = an.lines.length && (loss == null ? true : loss > (best >= 250 ? 60 : 70));
+      const inPremise = kid.ply <= P;   // the premise DEFINES the course: never replace it, only record how it evaluates
+      const bad = !inPremise && an.lines.length && (loss == null ? true : loss > (tight ? (best >= 250 ? 40 : 35) : (best >= 250 ? 60 : 70)));
       if (bad) {
         log.learnerFixed.push(`ply ${kid.ply} ${kid.san} -> ${sanOfUci(fen, pickLearner(an, ch, kid.ply).uci)} (${loss == null ? 'not in top 6' : loss + 'cp worse'})`);
         const r = pickLearner(an, ch, kid.ply); const m = moveFromUci(ch, r.uci);
@@ -172,6 +178,7 @@ async function buildCourse(course, cfg) {
         const loss = best - l.score;
         let m; try { m = moveFromUci(new Chess(fen), l.uci); } catch (e) { continue; }
         if (n.kids.some((k) => k.san === m.san)) continue;
+        if (isBanned(n, m.san)) continue;
         if (loss <= altTol && n.kids.length + cands.length < maxKids) cands.push({ l, m, loss, trap: false });
         else if (loss >= 140 && loss <= 800 && trapCount < trapCap && ply <= P + 10 && (m.captured || m.san.includes('+') || m.piece === 'p' && ['d', 'e', 'f', 'g'].includes(m.from[0])) && best < 150 && !cands.some((c) => c.trap)) cands.push({ l, m, loss, trap: true });
       }
