@@ -43,16 +43,20 @@ export function opponentStage(L, { color, chat = true }) {
 }
 
 /**
- * On a phone the page scrolls: if a new coach comment lands below the visible part of the screen (the board fills most of it),
- * bring it into view so a hint or a warning is never missed. Scrolls only as far as needed and only when the comment is hidden.
+ * On a phone the board is pinned to the top of the screen while you play (see css/mobile.css, "game screen"), and the coach's
+ * comments live underneath it. The page never jumps down to a comment any more (that pushed the board off the screen):
+ * if the newest comment is hidden UNDER the pinned board because the player scrolled down, scroll up just enough to show it
+ * right below the board. A comment further down simply stays where it is; the board does not move.
  */
 export function revealOnPhone(node) {
   if (!isMobile() || typeof requestAnimationFrame !== 'function') return;
   requestAnimationFrame(() => {
     try {
       const r = node.getBoundingClientRect();
-      const vh = window.innerHeight || document.documentElement.clientHeight;
-      if (r.height && (r.top > vh - 56 || r.bottom > vh + 4)) node.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      if (!r.height) return;
+      const col = document.querySelector('body.in-game .game-layout.fit .board-col');
+      const edge = col ? col.getBoundingClientRect().bottom : 0;
+      if (r.top < edge - 4) window.scrollTo({ top: Math.max(0, window.scrollY + r.top - edge - 8), behavior: 'smooth' });
     } catch (e) { /* ignore */ }
   });
 }
