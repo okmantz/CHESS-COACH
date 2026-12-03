@@ -27,9 +27,11 @@ import { play as sfx, playForMove } from '../sound.js';
 import { trackPlan } from '../plan.js';
 import { describePlayed, whyMove, COL } from '../visual.js';
 import { whyCard, legend as visLegend } from '../whyui.js';
+import { createTalk } from '../talkcoach.js';
 import { crownsFor, recordCrowns, crownBanner, withCrowns, COUNT_BLUNDER_CHECK_RETRIES } from '../crowns.js';
 
 const MODES = [
+  { id: 'talk', name: 'Play together', blurb: 'The coach plays alongside you. After the opening it explains the ideas, walks you through each move step by step when you are stuck, and you can ask about — and argue for — any move or plan. Practice games: they count toward the road only if you did not use the coach\'s move suggestions.' },
   { id: 'guided', name: 'Guided', blurb: 'Questions before each move, explanations of their moves, blunder check, hints on request. Best for learning.' },
   { id: 'check', name: 'Blunder check only', blurb: 'No prompts. The coach only stops you before a serious mistake.' },
   { id: 'review', name: 'Silent', blurb: 'Play freely; the coach says nothing until the report at the end.' },
@@ -112,7 +114,8 @@ function gameView(view, ctx, cfg, back) {
   const T = tier(cfg.level);
   const sup = supportLevel(cfg.level);
   const me = cfg.color, bot = me === 'w' ? 'b' : 'w';
-  const guided = cfg.mode === 'guided', checking = cfg.mode !== 'review';
+  const talkMode = cfg.mode === 'talk';
+  const guided = cfg.mode === 'guided' || talkMode, checking = cfg.mode !== 'review';
   const chess = new Chess();
   let alive = true, over = false, busy = false, token = 0, hintLevel = 0, intercepts = 0, prevPhase = 'opening', prevBotEval = null, lastBot = null;
   const recs = [];                 // one record per move I played
@@ -131,6 +134,13 @@ function gameView(view, ctx, cfg, back) {
   const bottom = playerBar({ name: profile.name, rating: Math.round(s0.rating.value), color: me, avatarEl: avatar(profile, 38, { ring: profile.color }) });
   bottom.el.classList.add('me');
   const dock = coachDock();
+  const talk = talkMode ? createTalk({
+    board, me, settings, engine: () => ctx.engine(), getFen: () => chess.fen(), ply: () => sans.length,
+    say: (nodes, kind) => dock.say(nodes, kind),
+    playUci: (u) => playFromTalk(u),
+    restore: () => restoreBoard(),
+    onHelp: (fen) => { hintedFens.add(fen.split(' ').slice(0, 4).join(' ')); },
+  }) : null;
   const status = h('div.small.muted.center.status-line', { style: { minHeight: '18px' } });
   const strip = moveStrip({ nav: false, onSelect: () => {} });
 
@@ -156,8 +166,9 @@ function gameView(view, ctx, cfg, back) {
       h('div.row.between.nowrapr.game-head', h('button.back', { style: { margin: 0 }, onclick: () => { if (over || !sans.length) back(); else confirmDialog('Leave this game? It will not be saved.', { ok: 'Leave' }).then((ok) => ok && back()); } }, icon('left', 16), 'Road'),
         h('div.row.tight', h('span.tag.accent', MODES.find((m) => m.id === cfg.mode).name), h('span.tag', `${supportLevel(cfg.level)} support`))),
       stage.el, h('div.board-box', board.el), bottom.el, status),
-    h('div.side-col', strip.el, actions, dock.el, checklist))));
+    h('div.side-col', strip.el, actions, talk ? talk.el : null, dock.el, checklist))));
   document.body.classList.add('in-game');
+  window.scrollTo(0, 0);   // start every game with the whole board in view (the setup page may have been scrolled)
 
   /* ---------- coach voice ---------- */
   const say = (node, kind = '') => dock.say(node, kind);
@@ -184,6 +195,7 @@ function gameView(view, ctx, cfg, back) {
     const fen = chess.fen();
     prefetch = engineSafe(fen) ? engine().then((e) => searchPosition(e, fen, { depth: 15, movetime: 2000 })).catch(() => null) : null;
     if (!guided) { checklist.classList.add('hidden'); return; }
+    if (talk) { checklist.classList.add('hidden'); talk.onMyTurn(); return; }
     const last = chess.history({ verbose: true }).slice(-1)[0];
     const th = threatsAgainst(fen, me, { limit: 3 });
     const hang = hangingPieces(fen, me);
@@ -282,17 +294,31 @@ function gameView(view, ctx, cfg, back) {
   }
 
   /* ---------- my move: judge, maybe intercept ---------- */
-  async function humanMove(m) {
+  /** Put the game position back on the board (after the coach showed a line). */
+  function restoreBoard() {
+    board.setPosition(chess.fen(), { lastMove: lastMoveOf(), animate: false, check: checkSquare(chess) });
+    board.clearOverlays();
+    board.setInteractive(!over && !busy && chess.turn() === me);
+  }
+  /** A "Play Nf3" button in the talk: play it for real (no ask-first step). */
+  function playFromTalk(u) {
+    if (over || busy || chess.turn() !== me) return;
+    if (talk) talk.endPreview();
+    humanMove({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }, { fromTalk: true });
+  }
+  async function humanMove(m, opts = {}) {
     if (over || busy || chess.turn() !== me) return false;
+    if (talk && talk.previewing) return false;
     const fen = chess.fen();
     let mv;
     try { mv = new Chess(fen).move({ from: m.from, to: m.to, promotion: m.promotion }); } catch (e) { return false; }
     if (!mv) return false;
     const uci = mv.from + mv.to + (mv.promotion || '');
+    if (talk && talk.askFirst && !opts.fromTalk) { talk.discussMove(uci); return false; }
     busy = true; board.setInteractive(false);
     chess.move({ from: m.from, to: m.to, promotion: m.promotion });
     playForMove(mv, chess.inCheck());
-    board.setPosition(chess.fen(), { lastMove: { from: mv.from, to: mv.to }, animate: false, check: checkSquare(chess) });
+    board.setPosition(chess.fen(), { lastMove: { from: mv.from, to: mv.to }, animate: opts.fromTalk ? [{ from: mv.from, to: mv.to }] : false, check: checkSquare(chess) });
     board.setHint([]); board.setMarks({}); board.setArrows([]);
     status.textContent = checking ? 'Checking your move…' : '';
     let j = null;
@@ -408,6 +434,7 @@ function gameView(view, ctx, cfg, back) {
     if (!alive || my !== token) return;
     status.textContent = '';
     if (!uci) { const mv0 = chess.moves({ verbose: true })[0]; uci = mv0.from + mv0.to + (mv0.promotion || ''); }
+    if (talk) talk.endPreview();
     const mv = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
     sans.push(mv.san); ucis.push(uci);
     lastBot = { fenBefore: fen, uci, san: mv.san };
@@ -447,7 +474,7 @@ function gameView(view, ctx, cfg, back) {
     store.logActivity('games'); trackPlan({ kind: 'play' });
     sfx(outcome === 'win' ? 'win' : 'end');
     const rep = buildReport();
-    const counts = rep.total >= 6;
+    const counts = rep.total >= 6 && !(talkMode && hintedFens.size > 0);
     const road = counts ? recordResult(cfg.level, outcome, rep.accuracy) : null;
     store.update((s) => {
       const c = s.coachPlay; c.games++; c.lastFocus = rep.focus ? rep.focus.label : null; c.level = cfg.level;
@@ -506,7 +533,8 @@ function gameView(view, ctx, cfg, back) {
   function roadCard(road, outcome, counts, rep, crowns = 0) {
     const pf = progressFor(cfg.level);
     const left = pf.steps.filter((x) => !x.done).slice(0, 3);
-    const head = !counts ? ['Too short to count', 'Play at least 6 moves for a game to count toward the road.']
+    const head = !counts && talkMode && hintedFens.size ? ['A practice game together', 'You used my move suggestions, so this one does not count toward the road. Try the next game on your own — the ideas you learned stay with you.']
+      : !counts ? ['Too short to count', 'Play at least 6 moves for a game to count toward the road.']
       : road && road.newlyPassed ? [`Rung passed: ${T.who}`, `${road.why}.`]
         : road && road.passed ? [`Already passed`, 'You can keep playing this opponent for practice, or move up the road.']
           : outcome === 'win' ? ['A win — but not yet a clean one', `Your accuracy was ${rep.accuracy}%; a clean win needs ${T.target}%+. ${road ? `You have ${road.wins} of ${T.needWins} wins.` : ''}`]
@@ -548,5 +576,5 @@ function gameView(view, ctx, cfg, back) {
   setTimeout(() => { if (alive && !over) stage.say(personaLine(L.n, 'greet'), { mood: 'happy' }); }, 700);
   sayText(guided ? `Let's play! You are ${me === 'w' ? 'White' : 'Black'} against ${L.who} (${L.elo}). ${T.habit}\nI will not give you moves unless you ask — and I will stop you if you are about to blunder.` : `Good luck! I will stay quiet and only step in before a serious mistake.`);
   if (me === 'w') beginMyTurn(); else botTurn();
-  return () => { alive = false; token++; stage.destroy(); document.body.classList.remove('in-game'); board.destroy(); };
+  return () => { alive = false; token++; stage.destroy(); if (talk) talk.destroy(); document.body.classList.remove('in-game'); board.destroy(); };
 }

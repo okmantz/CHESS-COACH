@@ -170,7 +170,7 @@ function gameView(view, ctx, cfg, resume, back, rematch) {
       stage.el, boardBox, bottom.el, status),
     h('div.side-col', strip.el, movesPanel, controls, dock.el));
   view.replaceChildren(h('div.page.game', layout));
-  document.body.classList.add('in-game');
+  document.body.classList.add('in-game'); window.scrollTo(0, 0);
   board.o.interactive = true;
 
   function persist() {

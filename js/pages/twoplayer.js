@@ -119,7 +119,7 @@ function gameView(view, ctx, cfg, resume, back, rematch) {
       h('div.row.between.nowrapr.game-head', h('button.back', { onclick: leave, style: { margin: 0 } }, icon('left', 16), 'Setup'), h('div.row.tight', h('span.tag.accent', 'Two players'), h('span.tag', tc.ms ? tc.label : 'No clock'))),
       topSlot, h('div.board-box', board.el), botSlot, turnLine),
     h('div.side-col', strip.el, controls, overlayRow, dock.el))));
-  document.body.classList.add('in-game');
+  document.body.classList.add('in-game'); window.scrollTo(0, 0);
 
   /* bars sit on the side of the board their colour is on */
   function seat() {
