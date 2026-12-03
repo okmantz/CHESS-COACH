@@ -15,6 +15,7 @@ Stockfish does the analysis; a rule-based coach explains *why* a move matters an
 - **Coach** — learns from your games: tags each mistake (hung piece, missed fork, king safety, …), tracks recurring ones with recency weighting, builds a daily personalised plan, and sends mistakes to a spaced-repetition trainer.
 - **Learn** — an interactive **How to Play Chess** course (16 lessons: pieces, rules, the three golden rules — control the centre, develop your pieces, connect your rooks — and a blunder-check habit); a **Tactics** course (forks, pins, skewers, discovered attacks, removing the defender, back-rank and classic mating patterns, sacrifices) mixing coach-built positions with puzzles; **27 opening courses** (White and Black) with a study guide per opening and a **Drill that visits every variation**; guided middlegame and endgame lessons where you play against Stockfish and the coach scores each move.
 - **Play a Game with Coach** — a Socratic game: a pre-move checklist (what did they threaten? what can I win? is my move safe?), a **blunder check** that stops a serious mistake before it is played and asks a question instead of giving the answer, a four-step hint ladder, and a report on your habits and what to practise next.
+- **Play together** (Play with Coach → Coaching style) — the coach plays the game *with* you. After the opening it explains the key idea, and **Step by step** walks you through every move: 1) safety check, 2) pick a plan, 3) the move that starts it. Type to talk and argue: "why not Nf5?", "is Bd3 better than Re1?", "can I attack his king?", "what does he want?". Pick a plan and the coach finds the best way to carry it out and says honestly whether it agrees; **Argue back** makes it look much deeper and either concede or show the line that convinces it; every line can be stepped through on the board. **Ask first** discusses your board moves before they are played. (`js/talkcoach.js`, logic in `js/talklogic.js`.)
 - **Play** — pick any of the ten opponents from a dropdown.
 - **Train** — adaptive tactics (forks, pins, skewers, discovered attacks, mates, defence, sacrifices), Puzzle Rush, and your-own-mistakes review.
 - **Progress** — rating, accuracy by phase, tactical strengths/weaknesses, trends, activity.
@@ -57,6 +58,7 @@ All paths are relative, so it works under a sub-path. No COOP/COEP headers are n
 python3 -m http.server 8000      # then open http://localhost:8000
 node --test tests/*.test.mjs               # data + analysis tests (uses the bundled engine)
 node scripts/gen-sw.mjs          # refresh the offline cache list after editing files
+node scripts/verify-openings.mjs all 1500 40   # engine-check every repertoire move (course premise moves excluded)
 ```
 (Service workers need `localhost` or HTTPS; use a server, not `file://`.)
 
