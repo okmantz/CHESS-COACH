@@ -59,6 +59,13 @@ export function positionFacts(fenOrChess, color) {
   return { developed, minors, homeLeft, castled: !!(k && k.castled), kingCentral: !!(k && k.central), kingSquare: k && k.square, shield: k ? k.shield : 0, queenOut, centerPawns, rooksConnected: connected, rooks: rooks.length, openFiles, semiOpen };
 }
 
+/** How many squares the piece on `square` could move to if it were `color`'s turn. */
+function pieceTargetsCount(chess, square, color) {
+  const c = safeChess(asSideToMove(chess.fen(), color));
+  if (!c) return 0;
+  try { return c.moves({ square }).length; } catch (e) { return 0; }
+}
+
 /* ------------------------------------------------------------------ what a move does */
 
 /**
@@ -76,7 +83,7 @@ export function moveInsight(fen, uci) {
   const mapA = boardMap(after);
   const from = mv.from, to = mv.to, piece = mv.piece;
   const T = f.themes;
-  const ins = { san: mv.san, piece, from, to, captured: mv.captured || null, themes: T, mover, enemy };
+  const ins = { san: mv.san, piece, promotion: mv.promotion || null, from, to, captured: mv.captured || null, themes: T, mover, enemy };
 
   const fromHome = (HOME[mover][piece] || []).includes(from);
   ins.develops = (piece === 'n' || piece === 'b') && fromHome && !(HOME[mover][piece] || []).includes(to);
@@ -113,12 +120,11 @@ export function moveInsight(fen, uci) {
   // is the moved piece safe where it landed? An exchange count, not a guess: attacked twice and defended once is NOT safe.
   const attackers = after.attackers(to, enemy);
   ins.attackedBy = attackers.map((a) => ({ square: a, type: mapA[a].type }));
-  if (piece === 'k') ins.safe = !attackers.length;
-  else {
-    let lost = 0;
-    try { lost = see(after.fen(), to, enemy); } catch (e) { lost = 0; }
-    ins.safe = lost <= 0;
-  }
+  ins.lost = 0;
+  if (piece !== 'k') { try { ins.lost = see(after.fen(), to, enemy); } catch (e) { ins.lost = 0; } }
+  // after a capture, losing the moved piece back only matters if it is worth more than what was taken
+  ins.safe = piece === 'k' ? true : ins.lost - (mv.captured ? VAL[mv.captured] : 0) <= 0;
+  if (mv.captured && ins.safe && ins.lost > 0 && ins.lost < VAL[mv.captured]) ins.lost = 0;
 
   // file / rank effects: only a piece that ARRIVES on a file or rank "takes" it (a rook sliding along its own open file does not)
   if (piece === 'r' || piece === 'q') {
@@ -130,6 +136,15 @@ export function moveInsight(fen, uci) {
     ins.seventh = rankOf(to) === (mover === 'w' ? 6 : 1) && rankOf(from) !== rankOf(to);
   }
   // which pieces could a pawn move open lines for? (so the coach never talks about bishops and queens that are not there)
+  const lineOpened = (type) => Object.keys(mapA).some((x) => { const p = mapA[x]; return p.color === mover && p.type === type && pieceTargetsCount(after, x, mover) > pieceTargetsCount(before, x, mover); });
+  ins.opensBishop = piece === 'p' && lineOpened('b');
+  ins.opensQueen = piece === 'p' && lineOpened('q');
+  const k0 = kingInfo(after, mover);
+  ins.shield = k0 ? k0.shield : 0;
+  const ek = findKing(mapA, enemy);
+  ins.kingOnBackRank = !!ek && ek[1] === (mover === 'w' ? '8' : '1');
+  const rights = (c) => c.fen().split(' ')[2].replace(mover === 'w' ? /[^KQ]/g : /[^kq]/g, '');
+  ins.losesCastling = piece === 'k' && !ins.castled && rights(before).length > 0;
   ins.hasBishop = Object.values(mapA).some((p) => p.color === mover && p.type === 'b');
   ins.hasQueen = Object.values(mapA).some((p) => p.color === mover && p.type === 'q');
   ins.pawnEnding = Object.values(mapA).every((p) => p.type === 'k' || p.type === 'p');
@@ -149,47 +164,57 @@ export function moveInsight(fen, uci) {
   return ins;
 }
 
-/** Plain-English sentences describing what a move accomplishes (most important first). */
-export function narrateInsight(ins, { phase = 'middlegame', max = 4 } = {}) {
+/**
+ * Plain-English sentences describing what a move accomplishes (most important first).
+ * `mine` says whose move it is: true speaks to the player ("your bishop"), false describes the opponent ("their bishop").
+ * Anything dangerous is said first, so a short (max 1) comment can never praise a move that drops a piece.
+ */
+export function narrateInsight(ins, { phase = 'middlegame', max = 4, mine = true } = {}) {
   if (!ins) return [];
   const out = [];
   const T = ins.themes;
-  const P = nm(ins.piece);
-  if (T.includes('mate')) out.push('It delivers checkmate.');
-  else if (T.includes('castle')) out.push('Castling tucks the king behind its pawns and brings the rook toward the centre — two jobs in one move.');
-  if (ins.captured && !T.includes('mate')) {
+  const P = nm(ins.promotion || ins.piece);
+  const their = mine ? 'your' : 'their';
+  const mate = T.includes('mate');
+  if (mate) return ['It delivers checkmate.'];
+  const loses = ins.lost > 0;
+  if (ins.castled) out.push(ins.shield >= 2 ? 'Castling puts the king behind its pawns and brings the rook toward the centre.' : 'Castling moves the king off the centre and brings the rook into play.');
+  if (ins.captured) {
     const free = T.includes('freePiece');
-    out.push(`It captures the ${nm(ins.captured)} on ${ins.to}${free ? ', which was not protected, so it is a clean gain' : T.includes('winsExchange') ? ', winning more than it risks' : ''}.`);
+    const net = VAL[ins.captured] - Math.max(0, ins.lost);
+    out.push(`It captures the ${nm(ins.captured)} on ${ins.to}${free ? ', which was not protected, so it is a clean gain' : T.includes('winsExchange') ? ', coming out ahead after any recapture' : net < 0 ? `, but the ${P} can be taken back, which loses material` : net === 0 && loses ? ', an even trade if it is recaptured' : ''}.`);
+  } else if (loses) out.push(mine ? `Careful: the ${P} can be won on ${ins.to}.` : `The ${P} on ${ins.to} can be won: look at how to take it.`);
+  if (T.includes('fork') && ins.feats && ins.feats.info.targets) out.push(`It forks ${ins.feats.info.targets.map((t) => `the ${nm(t.type)} on ${t.square}`).join(' and ')}.`);
+  else if (T.includes('pin') && ins.feats && ins.feats.info.pin) out.push(`It pins the piece on ${ins.feats.info.pin.pinned} against the one behind it on ${ins.feats.info.pin.behind}.`);
+  else if (T.includes('skewer') && ins.feats && ins.feats.info.skewer) out.push(`It skewers: if the piece on ${ins.feats.info.skewer.front} moves, the one on ${ins.feats.info.skewer.behind} is left exposed.`);
+  else if (T.includes('discovered') && ins.feats && ins.feats.info.discovered) out.push(`Moving this piece uncovers an attack from ${ins.feats.info.discovered.slider} on ${ins.feats.info.discovered.target}.`);
+  if (T.includes('check')) out.push('It gives check, so the king must be dealt with immediately.');
+  if (ins.threatensMate && !T.includes('check')) out.push(`It threatens checkmate on ${ins.mateSquare}.`);
+  if (!loses) {
+    if (ins.develops) out.push(`It develops the ${P}: a new piece joins the game.`);
+    if (ins.centerPawn && !ins.pawnEnding) {
+      const opens = [ins.opensBishop ? 'bishop' : null, ins.opensQueen ? 'queen' : null].filter(Boolean);
+      out.push(`The pawn claims space in the centre${ins.controlsCenter.length ? ` and controls ${ins.controlsCenter.join(' and ')}` : ''}${opens.length ? `, opening a line for ${their} ${opens.join(' and ')}` : ''}.`);
+    } else if (ins.controlsCenter.length && !ins.pawnEnding) out.push(`It now watches the central square${ins.controlsCenter.length > 1 ? 's' : ''} ${ins.controlsCenter.join(' and ')}.`);
+    if (ins.occupiesCenter && !ins.centerPawn && ins.piece !== 'p' && !ins.captured) out.push(`The ${P} takes up a central post.`);
+    if (!['fork', 'pin', 'skewer', 'discovered'].some((t) => T.includes(t)) && ins.attacks.length) {
+      const a = ins.attacks.slice().sort((x, y) => (y.wins - x.wins) || (y.value - x.value))[0];
+      out.push(`It attacks the ${nm(a.type)} on ${a.square}${a.undefended ? ', which nothing protects' : a.wins ? ', and taking it would win material' : ''}.`);
+    }
+    if (ins.openFile) out.push(`The ${P} takes the open ${ins.openFile}-file.`);
+    else if (ins.semiOpenFile) out.push(`The ${P} takes the half-open ${ins.semiOpenFile}-file.`);
+    if (ins.seventh) out.push(`The ${P} reaches the 7th rank, where it can attack pawns from the side${ins.kingOnBackRank ? ' and hold the king on the back rank' : ''}.`);
+    if (ins.connectsRooks) out.push('The rooks are now connected and protect each other.');
+    if (ins.defends.length && out.length < 3) { const d = ins.defends[0]; out.push(`It ${out.length ? 'also ' : ''}protects the ${nm(d.type)} on ${d.square}.`); }
+    if (ins.queenOutEarly && phase === 'opening') out.push('The queen comes out early, so it can be chased by smaller pieces.');
   }
-  if (ins.develops) out.push(`It develops the ${P}: a new piece joins the game instead of sitting on its starting square.`);
-  if (ins.centerPawn && !ins.pawnEnding) {
-    const opens = [ins.hasBishop ? 'bishop' : null, ins.hasQueen ? 'queen' : null].filter(Boolean);
-    out.push(`The pawn stakes a claim in the centre${ins.controlsCenter.length ? ` and controls ${ins.controlsCenter.join(' and ')}` : ''}${opens.length ? `, which also opens lines for your ${opens.join(' and ')}` : ''}.`);
-  } else if (ins.controlsCenter.length && !ins.pawnEnding) out.push(`It eyes the central square${ins.controlsCenter.length > 1 ? 's' : ''} ${ins.controlsCenter.join(' and ')} — pieces that influence the centre work harder.`);
-  if (ins.occupiesCenter && !ins.centerPawn && ins.piece !== 'p') out.push(`The ${P} lands in the centre, where it reaches the most squares.`);
-  if (T.includes('check') && !T.includes('mate')) out.push('It gives check, so the opponent must answer it right away — you keep the initiative.');
-  if (T.includes('fork') && ins.feats && ins.feats.info.targets && ins.feats.info.targets.length) out.push(`It forks ${ins.feats.info.targets.map((t) => `the ${nm(t.type)} on ${t.square}`).join(' and ')} — they cannot both be saved.`);
-  else if (T.includes('pin') && ins.feats && ins.feats.info.pin) out.push(`It pins the piece on ${ins.feats.info.pin.pinned} to the more valuable piece behind it on ${ins.feats.info.pin.behind}.`);
-  else if (T.includes('skewer') && ins.feats && ins.feats.info.skewer) out.push(`It skewers: the piece on ${ins.feats.info.skewer.front} must move and the one behind it on ${ins.feats.info.skewer.behind} is exposed.`);
-  else if (T.includes('discovered') && ins.feats && ins.feats.info.discovered) out.push(`Moving this piece uncovers an attack by the piece on ${ins.feats.info.discovered.slider} against ${ins.feats.info.discovered.target}.`);
-  else if (ins.attacks.length) {
-    const a = ins.attacks.slice().sort((x, y) => (y.wins - x.wins) || (y.value - x.value))[0];
-    out.push(`It attacks the ${nm(a.type)} on ${a.square}${a.undefended ? ' — and nothing is protecting it' : a.wins ? ' — and taking it would win material even after the recapture' : ''}.`);
-  }
-  if (ins.threatensMate && !T.includes('mate') && !T.includes('check')) out.push(`It creates a real threat: checkmate on ${ins.mateSquare} next move.`);
-  if (ins.openFile) out.push(`The ${P} takes the open ${ins.openFile}-file, with no pawns to block it.`);
-  else if (ins.semiOpenFile) out.push(`The ${P} takes the half-open ${ins.semiOpenFile}-file, pressing on the enemy pawn there.`);
-  if (ins.seventh) out.push('A rook or queen on the seventh rank eats pawns and pins the enemy king to the back rank.');
-  if (ins.connectsRooks) out.push('The rooks are now connected: they protect each other and can swing to any file.');
-  if (ins.defends.length && out.length < 3) { const d = ins.defends[0]; out.push(`It ${out.length ? 'also ' : ''}protects the ${nm(d.type)} on ${d.square}.`); }
-  if (ins.queenOutEarly && phase === 'opening') out.push('The queen leaves home early — it can be harassed by minor pieces, so keep developing instead.');
-  if (!ins.safe && !T.includes('mate') && !ins.captured) out.push(`Be careful: the ${P} can be captured on ${ins.to}.`);
+  if (ins.losesCastling) out.push('Moving the king gives up the right to castle.');
   if (!out.length) {
-    if (ins.pawnEnding && ins.piece === 'p') out.push('A pawn move in a pawn ending: only pawns and kings are left, so every push changes who wins the race to queen.');
-    else if (ins.pawnEnding && ins.piece === 'k') out.push('A king move in a pawn ending: the king is the most important piece here, so where it stands decides the game.');
-    else if (ins.piece === 'p') out.push('A pawn move: it gains space and changes which squares and diagonals are open.');
-    else if (ins.piece === 'k') out.push('A king move — in the endgame the king is a fighting piece, so activating it matters.');
-    else out.push(`It improves the ${P}: more active squares, better coordination with the rest of the army.`);
+    if (ins.pawnEnding && ins.piece === 'p') out.push('A pawn move in a pawn ending: count the race before every push.');
+    else if (ins.pawnEnding && ins.piece === 'k') out.push('A king move in a pawn ending, where king position usually decides the game.');
+    else if (ins.piece === 'p') out.push(`A pawn move to ${ins.to}. Pawns cannot go back, so check which squares it leaves behind.`);
+    else if (ins.piece === 'k') out.push(phase === 'endgame' ? 'A king move: in the endgame the king is a fighting piece.' : `A king move to ${ins.to}.`);
+    else out.push(`A quiet ${P} move to ${ins.to}.`);
   }
   return out.slice(0, max);
 }
@@ -227,6 +252,8 @@ export function threatsAgainst(fen, victim, { limit = 4 } = {}) {
       const defended = ch.attackers(m.to, victim).length > 0;
       const what = m.captured === 'p' ? 'pawn' : nm(m.captured);
       out.push({ kind: 'material', san: m.san, uci: m.from + m.to + (m.promotion || ''), text: `${m.san} would win your ${what} on ${m.to}${defended ? ' (the recapture would not make up for it)' : ' (it is not protected)'}.`, squares: [m.to], severity: (m.captured === 'p' ? 28 : 50) + net * 4 + valCap });
+    } else if (m.promotion === 'q' && seeSafeAfter(ch.fen(), m, victim)) {
+      out.push({ kind: 'promotion', san: m.san, uci: m.from + m.to + 'q', text: `${m.san} would make a new queen.`, squares: [m.to], severity: 85 });
     } else if (T.includes('fork') && f.info.targets && f.info.targets.length >= 2) {
       out.push({ kind: 'fork', san: m.san, uci: m.from + m.to + (m.promotion || ''), text: `${m.san} would fork ${f.info.targets.map((t) => `your ${nm(t.type)} on ${t.square}`).join(' and ')}.`, squares: f.info.targets.map((t) => t.square), severity: 60 });
     } else if ((T.includes('pin') || T.includes('skewer')) && (f.info.pin || f.info.skewer)) {
@@ -239,6 +266,10 @@ export function threatsAgainst(fen, victim, { limit = 4 } = {}) {
   // de-duplicate by san and keep the worst few
   const seen = new Set();
   return out.sort((a, b) => b.severity - a.severity).filter((t) => (seen.has(t.san) ? false : (seen.add(t.san), true))).slice(0, limit);
+}
+
+function seeSafeAfter(fen, m, defender) {
+  try { const c = new Chess(fen); c.move(m); return see(c.fen(), m.to, defender) <= 0; } catch (e) { return false; }
 }
 
 function seeSafe(fen, square, by, from) {

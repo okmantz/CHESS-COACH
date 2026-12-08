@@ -43,21 +43,20 @@ export function opponentStage(L, { color, chat = true }) {
 }
 
 /**
- * On a phone the board is pinned to the top of the screen while you play (see css/mobile.css, "game screen"), and the coach's
- * comments live underneath it. The page never jumps down to a comment any more (that pushed the board off the screen):
- * if the newest comment is hidden UNDER the pinned board because the player scrolled down, scroll up just enough to show it
- * right below the board. A comment further down simply stays where it is; the board does not move.
+ * On a phone the board stays put and only the panel under it scrolls (css/design.css, "phone game screen"). When the coach
+ * says something new, scroll that panel (never the page) just enough to show it.
  */
 export function revealOnPhone(node) {
-  if (!isMobile() || typeof requestAnimationFrame !== 'function') return;
+  if (!isMobile() || !node || !node.isConnected) return;
+  const panel = node.closest('.game-layout.fit .side-col');
+  if (!panel || getComputedStyle(panel).overflowY !== 'auto') return;
   requestAnimationFrame(() => {
-    try {
-      const r = node.getBoundingClientRect();
-      if (!r.height) return;
-      const col = document.querySelector('body.in-game .game-layout.fit .board-col');
-      const edge = col ? col.getBoundingClientRect().bottom : 0;
-      if (r.top < edge - 4) window.scrollTo({ top: Math.max(0, window.scrollY + r.top - edge - 8), behavior: 'smooth' });
-    } catch (e) { /* ignore */ }
+    const p = panel.getBoundingClientRect(), n = node.getBoundingClientRect();
+    const bar = panel.querySelector('.actions-bar');
+    const bottom = p.bottom - (bar ? bar.offsetHeight : 0);
+    const talk = panel.querySelector('.talk-bar');
+    const top = p.top + (talk ? talk.offsetHeight : 0);
+    if (n.top < top || n.bottom > bottom) panel.scrollTop += n.top - top - 4;
   });
 }
 

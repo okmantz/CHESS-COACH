@@ -180,12 +180,17 @@ export function pvToSan(fen, ucis, n = 6) {
   return out.join(' ');
 }
 
-/** Material swing (mover's perspective) once the opponent's PV has played out a few plies. */
-function stableDelta(deltas) {
-  if (!deltas.length) return 0;
-  if (deltas.length >= 4) return deltas[3];
-  if (deltas.length >= 2) return deltas[1];
-  return deltas[0];
+/**
+ * Material (in points) the side moving first in `pv` has really won once the exchanges are over. It stops at the first
+ * quiet moment, so a line that ends halfway through a trade is never reported as winning a piece.
+ */
+export function settledGain(fen, pv) {
+  const ucis = (pv || []).slice(0, 10);
+  const line = playLine(fen, ucis, 10);
+  const n = line.deltas.length;
+  for (let k = 1; k < n; k++) if (!line.captures[k + 1]) return line.deltas[k];
+  if (n === 1) return line.captures[0] && !line.final.moves({ verbose: true }).some((m) => m.captured) ? line.deltas[0] : 0;
+  return n ? line.deltas[n - 1] : 0;
 }
 
 function targetsText(info) {
@@ -210,17 +215,16 @@ export function describeMove(f, san) {
   if (T.includes('check') && T.includes('capture')) return `captures the ${pn(I.captured)} with check`;
   if (T.includes('check')) return 'gives check and keeps the initiative';
   if (T.includes('capture')) return `captures the ${pn(I.captured)}`;
-  if (I.piece === 'n' || I.piece === 'b') return `develops the ${pn(I.piece)} to a more active square`;
-  if (I.piece === 'p') return 'fights for space and the center';
-  if (I.piece === 'r') return 'activates the rook';
-  if (I.piece === 'k') return 'improves king activity';
-  return 'improves the position of the queen';
+  const home = ['b1', 'g1', 'c1', 'f1', 'b8', 'g8', 'c8', 'f8'];
+  if ((I.piece === 'n' || I.piece === 'b') && home.includes(I.from)) return `develops the ${pn(I.piece)}`;
+  if (I.piece === 'p') return 'cdef'.includes(I.to[0]) ? 'fights for the centre' : 'gains space on the wing';
+  return `moves the ${pn(I.piece)} to ${I.to}`;
 }
 
 function fmtPov(e) { return fmtEval(e); }
 
 function lossPawns(m) {
-  const pb = povEval(m.evalBefore, m.color), pa = povEval(m.evalAfter, m.color);
+  const pb = povEval(m.evalBefore, m.color), pa = povEval(m.evalPlayed || m.evalAfter, m.color);
   if (pb.mate != null || pa.mate != null) return null;
   return (pa.cp - pb.cp) / 100;
 }
@@ -236,7 +240,9 @@ function openingIssue(m, prevUcis = []) {
   if (piece.type === 'p' && ('ah'.includes(m.uci[0])) && ply < 14) return 'Edge-pawn moves rarely help in the opening — development and the center matter more.';
   const ki = kingInfo(ch, m.color);
   if (ki && ki.central && ply >= 14 && !moveFeatures(m.fenBefore, m.uci).themes.includes('castle')) return 'Your king is still in the center — castling soon makes it safer and connects the rooks.';
-  return 'The opening is about the center, development and king safety, and this move does little of the three.';
+  const f = moveFeatures(m.fenBefore, m.uci);
+  const develops = (piece.type === 'n' || piece.type === 'b') || (f && f.themes.includes('castle')) || (piece.type === 'p' && 'cde'.includes(m.uci[0]));
+  return develops ? 'The idea is natural, but there is a concrete problem with it here.' : 'This does not help the centre, development or king safety.';
 }
 
 /* ------------------------------------------------------------------ main entry */
@@ -282,8 +288,8 @@ export function phaseAdvice(fen, color, phase) {
       if (f.castled && !f.rooksConnected) todo.push('connect your rooks');
       return todo.length ? `Still on your opening to-do list: ${todo.join(', ')}.` : 'Your opening checklist is complete: centre, development, castling and connected rooks.';
     }
-    if (phase === 'endgame') return 'Endgame reminder: activate the king, make a passed pawn, and keep your rooks active.';
-    return f.openFiles.length ? `Look at the open ${f.openFiles.length > 1 ? 'files' : 'file'} (${f.openFiles.join(', ')}) — rooks belong there.` : 'Improve your worst-placed piece before you commit to a plan.';
+    if (phase === 'endgame') return `Endgame reminder: bring your king in, try to make a passed pawn${f.rooks ? ', and keep your rooks active' : ''}.`;
+    return f.openFiles.length && f.rooks ? `Look at the open ${f.openFiles.length > 1 ? 'files' : 'file'} (${f.openFiles.join(', ')}) for your rook${f.rooks > 1 ? 's' : ''}.` : 'Improve your worst-placed piece before you commit to a plan.';
   } catch (e) { return ''; }
 }
 
@@ -293,6 +299,28 @@ export function phaseAdvice(fen, color, phase) {
  * @param ctx { feats?, prevUcis? }
  */
 export function explainMove(m, ctx = {}) {
+  const out = explainFor(m, ctx);
+  const viewer = ctx.viewer === 'w' || ctx.viewer === 'b' ? ctx.viewer : null;
+  return viewer && viewer !== m.color ? aboutOpponent(out) : out;
+}
+
+/** Turn a note written to the mover ("You missed…") into one about your opponent ("They missed…"). */
+export function toOpponentVoice(text) {
+  if (!text) return text;
+  return String(text)
+    .replace(/\bYour opponent's\b/g, '\u0001').replace(/\byour opponent's\b/g, '\u0002')
+    .replace(/\bYour opponent\b/g, '\u0003').replace(/\byour opponent\b/g, '\u0004')
+    .replace(/\bYou've\b/g, "They've").replace(/\bYou\b/g, 'They').replace(/\bYour\b/g, 'Their')
+    .replace(/\bfor you\b/g, 'for them').replace(/\byou\b/g, 'they').replace(/\byour\b/g, 'their')
+    .replace(/\u0001/g, 'Your').replace(/\u0002/g, 'your').replace(/\u0003/g, 'You').replace(/\u0004/g, 'you');
+}
+/** An opponent's move: say what happened in their voice and drop the "what you should do next time" advice. */
+function aboutOpponent(c) {
+  const t = toOpponentVoice;
+  return { ...c, theirs: true, what: t(c.what), why: (c.why || []).map(t), idea: t(c.idea), consider: [], principle: '', recommendation: null, extra: [] };
+}
+
+function explainFor(m, ctx) {
   if (['best', 'excellent', 'good', 'book'].includes(m.cls)) return explainGood(m, ctx);
   const color = m.color, enemy = opp(color);
   const moveLabel = `${m.moveNo}${color === 'w' ? '.' : '...'} ${m.san}`;
@@ -302,10 +330,10 @@ export function explainMove(m, ctx = {}) {
   const replyUci = (m.replyPv || [])[0];
   const reply = replyUci ? moveFeatures(m.fenAfter, replyUci) : null;
   const replySan = reply ? reply.san : null;
-  const replyLine = playLine(m.fenAfter, m.replyPv || [], 6);
-  const oppGain = stableDelta(replyLine.deltas);
-  const bestLine = playLine(m.fenBefore, m.pv || [], 6);
-  const bestGain = stableDelta(bestLine.deltas);
+  // net of what the played move itself captured, so an even trade is not reported as losing material
+  const took = played && played.info.captured ? VAL[played.info.captured] : 0;
+  const oppGain = settledGain(m.fenAfter, m.replyPv) - took;
+  const bestGain = settledGain(m.fenBefore, m.pv);
   const swing = lossPawns(m);
   const evalText = swing == null ? `${fmtPov(pb)} → ${fmtPov(pa)}` : `${swing > 0 ? '+' : '−'}${Math.abs(swing).toFixed(1)} pawns (${fmtPov(pb)} → ${fmtPov(pa)})`;
   const bestSan = m.bestSan || (m.best ? sanOf(m.fenBefore, m.best) : null);
@@ -391,7 +419,7 @@ export function explainMove(m, ctx = {}) {
     primary = 'positional';
     const bestPoint = bestSan ? positional(m.fenBefore, m.best, 1)[0] : '';
     const playedPoint = positional(m.fenBefore, m.uci, 1)[0];
-    what = `${m.san} gives up ${pawnsText(swing || 0)} of evaluation compared with ${bestSan || 'the best move'}.${bestPoint ? ` The point of ${bestSan}: ${bestPoint}` : best && (best.themes.includes('capture') || best.themes.includes('check')) && !played.themes.includes('capture') ? ' A forcing move was available.' : ` ${bestSan ? bestSan + ' is' : 'The engine\'s choice is'} more active or more accurate.`}${playedPoint ? ` (${m.san} does ${playedPoint.charAt(0).toLowerCase() + playedPoint.slice(1).replace(/\.$/, '')}, but it is worth less than that.)` : ''}`;
+    what = `${m.san} gives up ${pawnsText(swing || 0)} of evaluation compared with ${bestSan || 'the best move'}.${bestPoint ? ` The point of ${bestSan}: ${bestPoint}` : best && (best.themes.includes('capture') || best.themes.includes('check')) && !played.themes.includes('capture') ? ' A forcing move was available.' : ` ${bestSan ? bestSan + ' is' : 'The engine\'s choice is'} more active or more accurate.`}${playedPoint ? ` Your move had a point too (${playedPoint.charAt(0).toLowerCase() + playedPoint.slice(1).replace(/\.$/, '')}), just a smaller one.` : ''}`;
   }
 
   tags.push(primary);
@@ -516,7 +544,7 @@ export function makeHint(fen, bestUci, level = 1) {
   else if (T.includes('capture') && VAL[f.info.captured] >= 3) idea = 'There is a capture worth considering. Check what is defended.';
   else if (T.includes('check')) idea = 'A forcing check might be strong here.';
   else if (T.includes('castle')) idea = 'Your king would like to be safer. Is castling possible?';
-  else if (f.info.piece === 'n' || f.info.piece === 'b') idea = 'Develop a piece: bring a minor piece to an active square.';
+  else if ((f.info.piece === 'n' || f.info.piece === 'b') && ['b1', 'g1', 'c1', 'f1', 'b8', 'g8', 'c8', 'f8'].includes(from)) idea = 'Develop a piece: bring a knight or bishop into the game.';
   else if (f.info.piece === 'p') idea = 'Think about a pawn move to gain space or open a line.';
   return { text: idea };
 }

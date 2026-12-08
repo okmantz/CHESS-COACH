@@ -116,9 +116,9 @@ export function coachCard(m, { onShowBest, onRetry, onTask, onPlayLine, onSquare
       wrap.append(h('div.coach-sec.sug-sec', h('h4', 'Engine suggests — tap a move to play it out'), lineChips(m.fenBefore, m.pv, { n: 6, onPick: (i) => onPlayLine(m.fenBefore, m.pv, i) })));
     }
     // the detail is open on desktop and folded away on phones, where the card shares the screen with the board
-    const more = h('details.coach-more', { open: !isPhone() }, h('summary', 'Why it matters & what to consider'),
+    const more = h('details.coach-more', { open: !isPhone() }, h('summary', c.theirs ? 'Why it matters' : 'Why it matters & what to consider'),
       c.why && c.why.length ? h('div.coach-sec', h('h4', 'Why it matters'), h('p', rich(c.why.join(' ')))) : null,
-      h('div.coach-sec', h('h4', 'What to consider next time'), h('ul', c.consider.map((x) => h('li', rich(x))))),
+      c.consider.length ? h('div.coach-sec', h('h4', 'What to consider next time'), h('ul', c.consider.map((x) => h('li', rich(x))))) : null,
       c.principle ? h('div.principle', icon('bulb', 16), h('span', c.principle)) : null);
     wrap.append(more);
     if (c.recommendation) {
@@ -131,7 +131,7 @@ export function coachCard(m, { onShowBest, onRetry, onTask, onPlayLine, onSquare
   const acts = h('div.row.mt');
   if (onVisual) acts.append(h('button.btn.small', { class: visualOn ? 'primary' : '', 'aria-pressed': String(!!visualOn), onclick: onVisual }, icon('target', 15), visualOn ? 'Hide on board' : 'Show on board'));
   if (onShowBest && m.best && m.best !== m.uci) acts.append(h('button.btn.small', { onclick: onShowBest }, icon('eye', 15), 'Show best move'));
-  if (onRetry && mistake) acts.append(h('button.btn.small.primary', { onclick: onRetry }, icon('repeat', 15), 'Try it again'));
+  if (onRetry && mistake && !c.theirs) acts.append(h('button.btn.small.primary', { onclick: onRetry }, icon('repeat', 15), 'Try it again'));
   if (acts.children.length) wrap.append(acts);
   return wrap;
 }

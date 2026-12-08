@@ -1,3 +1,4 @@
+import { setupOffline } from './offline.js';
 import * as store from './store.js';
 import { h, $, icon, avatar, toast, modal } from './ui.js';
 import { rankOf } from './rating.js';
@@ -176,7 +177,7 @@ function boot() {
   store.subscribe(() => { applyTheme(); refreshChrome(); });
   window.addEventListener('hashchange', route);
   route().then(() => { const sp = $('#splash'); sp.classList.add('out'); setTimeout(() => sp.remove(), 400); onboarding(); });
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e));
+  setupOffline();
   // warm the engine in the background so first use is instant
   setTimeout(() => getEngine().catch(() => {}), 1200);
 }

@@ -31,7 +31,7 @@ export function nextStepCard(j = null, { compact = false } = {}) {
 export function phaseMeters(profile) {
   const rows = ['opening', 'middlegame', 'endgame'].map((p) => {
     const x = profile[p];
-    return h('div.phase-row', h('span.phase-name', phaseLabel(p)), h('div.phase-bar', x.acc == null ? h('span.phase-empty', 'not enough data yet') : h('span.phase-fill', { class: x.acc >= 85 ? 'good' : x.acc >= 72 ? 'mid' : 'bad', style: { width: `${Math.max(4, Math.min(100, x.acc))}%` } })), h('span.phase-val', x.acc == null ? '' : `${Math.round(x.acc)}%`));
+    return h('div.phase-row', h('span.phase-name', phaseLabel(p)), h('div.phase-bar', x.acc == null ? null : h('span.phase-fill', { class: x.acc >= 85 ? 'good' : x.acc >= 72 ? 'mid' : 'bad', style: { width: `${Math.max(4, Math.min(100, x.acc))}%` } })), h('span.phase-val', x.acc == null ? '—' : `${Math.round(x.acc)}%`));
   });
   return h('div.phase-meters', rows);
 }

@@ -6,6 +6,7 @@
 // FOR — improving the worst piece, taking an outpost or an open file, hitting a weak pawn, a pawn break, king safety.
 import { Chess } from '../vendor/chess.js';
 import { boardMap, VAL, NAMES, nonPawnMaterial } from './themes.js';
+import { see } from './see.js';
 
 const FILES = 'abcdefgh';
 const nameOf = (f, r) => FILES[f] + (r + 1);
@@ -304,13 +305,14 @@ export function planFor(fenOrAnalysis, color, { max = 5 } = {}) {
     if (p.color !== color || p.type === 'k') continue;
     const a = att.by[e][s] || []; if (!a.length) continue;
     const dfn = (att.by[color][s] || []).length;
-    const cheaper = a.some((x) => VAL[map[x].type] < VAL[p.type]);
-    if (!dfn || cheaper || a.length > dfn) loose.push({ s, type: p.type, undefended: !dfn });
+    let gain = 0;
+    try { gain = see(A.fen, s, e); } catch (err) { gain = 0; }
+    if (gain > 0) loose.push({ s, type: p.type, undefended: !dfn });
   }
   const looseBig = loose.filter((x) => x.type !== 'p' || loose.length === 1);
   if (looseBig.length) {
     const x = looseBig.sort((a, b) => VAL[b.type] - VAL[a.type])[0];
-    add({ id: 'safety', priority: 100, title: `Safety first: your ${nm(x.type)} on ${x.s} is under fire`, text: `Before any plan, make sure nothing hangs. Your ${nm(x.type)} on ${x.s} is attacked${x.undefended ? ' and nothing protects it' : ' more often than it is protected'}.`, how: 'Protect it, move it, or trade off the attacker.', squares: [x.s, ...(att.by[e][x.s] || [])] });
+    add({ id: 'safety', priority: 100, title: `Safety first: your ${nm(x.type)} on ${x.s} is under fire`, text: `Before any plan, make sure nothing hangs. Your ${nm(x.type)} on ${x.s} is attacked${x.undefended ? ' and nothing protects it' : ' and you would lose material in the exchange'}.`, how: 'Protect it, move it, or trade off the attacker.', squares: [x.s, ...(att.by[e][x.s] || [])] });
   }
   /* 2) king */
   if (!endgame && A.queens > 0) {
@@ -325,7 +327,7 @@ export function planFor(fenOrAnalysis, color, { max = 5 } = {}) {
     add({ id: 'target-isolated', priority: 72, title: `Target the isolated pawn on ${s}`, text: `The ${s} pawn has no pawn neighbours, so only pieces can defend it. ${onFile === 'semi-theirs' ? 'You have a half-open file to pressure it.' : 'Pile up on it and blockade the square in front of it.'}`, how: `Put a piece on the blockade square ${nameOf(fOf(s), rOf(s) + dir(e))}, then add rooks and queen on the ${f}-file.`, squares: [s, nameOf(fOf(s), rOf(s) + dir(e))] });
   }
   for (const s of enemyPawns.backward.slice(0, 1)) add({ id: 'target-backward', priority: 70, title: `Target the backward pawn on ${s}`, text: `The ${s} pawn cannot advance safely and no neighbour can protect it. The square in front of it is a hole for your pieces.`, how: `Occupy ${nameOf(fOf(s), rOf(s) + dir(e))} with a knight and hit the pawn down the file.`, squares: [s, nameOf(fOf(s), rOf(s) + dir(e))] });
-  if (enemyPawns.doubled.length) { const f = enemyPawns.doubled[0]; add({ id: 'target-doubled', priority: 55, title: `Their doubled ${f}-pawns are a long-term weakness`, text: 'Doubled pawns control fewer squares and are hard to defend. Trade into an ending where they are a liability.', how: 'Keep pieces on and pressure the front pawn; aim for a favourable endgame.', squares: [f + '2', f + '7'].filter((q) => map[q]) }); }
+  if (enemyPawns.doubled.length) { const f = enemyPawns.doubled[0]; add({ id: 'target-doubled', priority: 55, title: `Their doubled ${f}-pawns are a long-term weakness`, text: 'Doubled pawns control fewer squares and are hard to defend. Trade into an ending where they are a liability.', how: 'Keep pieces on and pressure the front pawn; aim for a favourable endgame.', squares: Object.keys(map).filter((q) => q[0] === f && map[q].type === 'p' && map[q].color === e) }); }
   /* 4) worst piece */
   if (me.worst && me.worst.ratio < 0.65) {
     const wp = me.worst;
@@ -522,7 +524,7 @@ export function moveIdeas(fen, uci, { max = 3 } = {}) {
         if (arrives && fs === 'open') add('open-file', `The rook takes the open ${to[0]}-file: no pawns block it, so it can invade the enemy camp.`, [to], 8);
         else if (arrives && fs === 'semi' && Bt.pawns.pawns.some((p) => p.s[0] === to[0])) add('half-open', `The rook takes the half-open ${to[0]}-file and pressures the enemy pawn on that file.`, [to], 7);
         else if (!arrives && (fs === 'open' || fs === 'semi') && rel(color, rOf(to)) > rel(color, rOf(from))) add('advance', `The rook stays on the ${to[0]}-file but steps forward to ${to}, putting more pressure on the enemy position.`, [from, to], 4);
-        if (rel(color, rOf(to)) === 6 && rel(color, rOf(from)) !== 6) add('seventh', 'A rook on the 7th rank attacks pawns from the side and pins the king to the back rank.', [to], 7.5);
+        if (rel(color, rOf(to)) === 6 && rel(color, rOf(from)) !== 6) add('seventh', `A rook on the 7th rank attacks pawns from the side${At.king.square && rel(color, rOf(At.king.square)) === 7 ? ' and holds the king on the back rank' : ''}.`, [to], 7.5);
         if (A2.rooks.connected && !B.rooks.connected) add('connect', 'The rooks are now connected: they protect each other and can swing to any file.', [to], 5);
       }
       if (piece === 'b' && A2.bishops.bad.length < B.bishops.bad.length) add('bad-bishop', 'The “bad” bishop gets out from behind its own pawns.', [from, to], 6.5);

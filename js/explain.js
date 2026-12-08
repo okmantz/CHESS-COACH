@@ -39,7 +39,7 @@ export function narrateLine(fen, ucis, { max = 6 } = {}) {
     try {
       const only = new Chess(before).moves().length === 1;
       const ins = moveInsight(before, m.uci);
-      text = (ins && narrateInsight(ins, { phase: phaseOf(before), max: 1 })[0]) || '';
+      text = (ins && narrateInsight(ins, { phase: phaseOf(before), max: 1, mine })[0]) || '';
       text = (full && recapture(prev, full)) || text;
       if (!mine && only) text = 'Forced: it is the only legal move.';
     } catch (e) { text = ''; }
@@ -99,7 +99,7 @@ export function refutation(fen, pv, { bestEval, playedEval, bestPv }) {
   if (reply) {
     try {
       const ins = moveInsight(moves[0].fen, reply.uci);
-      replyDoes = recapture(verbose(fen, pv[0]), verbose(moves[0].fen, reply.uci) || {}) || (ins && narrateInsight(ins, { max: 1 })[0]) || '';
+      replyDoes = recapture(verbose(fen, pv[0]), verbose(moves[0].fen, reply.uci) || {}) || (ins && narrateInsight(ins, { max: 1, mine: false })[0]) || '';
     } catch (e) { replyDoes = ''; }
   }
   let verdict;

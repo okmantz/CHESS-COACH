@@ -231,10 +231,10 @@ export function buildReview(game, pos, { depth } = {}) {
 }
 
 /** (Re)generate the coach commentary for every move. Commentary is derived data and is not stored. */
-export function attachCoach(review) {
+export function attachCoach(review, viewer = null) {
   const prevUcis = [];
   for (const m of review.moves) {
-    try { m.coach = explainMove(m, { prevUcis: prevUcis.slice() }); m.tags = m.coach.kind === 'mistake' ? m.coach.tags : []; } catch (e) { m.coach = null; m.tags = []; }
+    try { m.coach = explainMove(m, { prevUcis: prevUcis.slice(), viewer }); m.tags = m.coach.kind === 'mistake' ? m.coach.tags : []; } catch (e) { m.coach = null; m.tags = []; }
     prevUcis.push(m.uci);
   }
   return review;

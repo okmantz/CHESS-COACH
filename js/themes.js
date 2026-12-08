@@ -188,56 +188,49 @@ export function moveFeatures(fen, uci) {
     if (checkers.length >= 2) themes.add('doubleCheck');
   }
 
+  // A tactic only counts when the attacking piece cannot simply be won back (exchange count, legal captures only).
+  const exposed = (square) => { try { return see(ch.fen(), square, enemy) > 0; } catch (e) { return false; } };
+  const defendedBy = (square) => ch.attackers(square, enemy).filter((x) => x !== square).length > 0;
+  const moverSafe = !exposed(to);
+  const worth = (t) => (t === 'k' ? 100 : VAL[t]);
+  /** Winning this target would be real: it is the king, it is worth more than the attacker, or nothing protects it. */
+  const realTarget = (square, type, byVal) => type === 'k' || worth(type) > byVal || !defendedBy(square);
+
   // --- fork: the moved piece attacks 2+ worthwhile targets and cannot simply be taken
-  {
-    const targets = pieceTargets(mapA, to).filter((t) => t.piece.color === enemy);
-    const good = [];
-    for (const t of targets) {
-      const v = t.piece.type === 'k' ? 100 : VAL[t.piece.type];
-      if (t.piece.type === 'p' && mv.piece !== 'p') continue;
-      const def = ch.attackers(t.square, enemy).filter((x) => x !== t.square);
-      if (t.piece.type === 'k' || v > movedVal || !def.length) {
-        if (v >= 3 || t.piece.type === 'k') good.push({ square: t.square, type: t.piece.type });
-        else if (t.piece.type === 'p' && mv.piece === 'p') good.push({ square: t.square, type: 'p' });
-      }
-    }
-    const attackers = ch.attackers(to, enemy);
-    const defended = ch.attackers(to, mover).filter((x) => x !== to).length > 0;
-    const cheapAttacker = attackers.some((a) => mapA[a].type !== 'k' && VAL[mapA[a].type] < movedVal);
-    const hanging = attackers.length > 0 && !defended && !cheapAttacker ? true : false;
-    const safe = !cheapAttacker && (attackers.length === 0 || defended || hanging === false);
-    if (good.length >= 2 && !cheapAttacker && (attackers.length === 0 || defended || good.some((g) => g.type === 'k'))) {
-      themes.add('fork');
-      info.targets = good;
-    } else if (safe && good.length >= 2) { themes.add('fork'); info.targets = good; }
+  if (moverSafe && !ch.isCheckmate()) {
+    const by = VAL[mv.promotion || mv.piece];
+    const good = pieceTargets(mapA, to)
+      .filter((t) => t.piece.color === enemy && (t.piece.type !== 'p' || mv.piece === 'p') && realTarget(t.square, t.piece.type, by))
+      .map((t) => ({ square: t.square, type: t.piece.type }));
+    if (good.length >= 2) { themes.add('fork'); info.targets = good; }
   }
 
   // --- pin / skewer by the moved slider
-  if (['b', 'r', 'q'].includes(mv.piece)) {
+  if (['b', 'r', 'q'].includes(mv.piece) && moverSafe && !ch.isCheckmate()) {
     for (const first of sliderTargets(mapA, to, mv.piece)) {
       if (first.piece.color !== enemy) continue;
       const back = ray(mapA, first.square, first.dir[0], first.dir[1]);
       if (!back || back.piece.color !== enemy) continue;
-      const vA = first.piece.type === 'k' ? 100 : VAL[first.piece.type];
-      const vB = back.piece.type === 'k' ? 100 : VAL[back.piece.type];
-      if (first.piece.type === 'p' && back.piece.type !== 'k' && vB < 5) continue;
-      if (vB > vA) { themes.add('pin'); info.pin = { pinned: first.square, behind: back.square }; }
-      else if (vA > vB && vB >= 3 && vA >= 5) { themes.add('skewer'); info.skewer = { front: first.square, behind: back.square }; }
+      // sliding along a line it already controlled creates nothing new
+      if (pieceTargets(mapB, mv.from).some((t) => t.square === first.square)) continue;
+      const vA = worth(first.piece.type), vB = worth(back.piece.type);
+      if (first.piece.type === 'p' && back.piece.type !== 'k') continue;   // a "pinned" pawn only matters in front of the king
+      if (vB > vA && realTarget(back.square, back.piece.type, VAL[mv.piece])) { themes.add('pin'); info.pin = { pinned: first.square, behind: back.square }; }
+      else if (vA > vB && vB >= 3 && vA > VAL[mv.piece] && realTarget(back.square, back.piece.type, VAL[mv.piece])) { themes.add('skewer'); info.skewer = { front: first.square, behind: back.square }; }
     }
   }
 
   // --- discovered attack / check by another slider uncovered by this move
-  {
-    const mapNoMove = mapB;
-    for (const s in mapA) {
-      const p = mapA[s];
-      if (p.color !== mover || s === to || !['b', 'r', 'q'].includes(p.type)) continue;
-      const beforeSet = new Set(pieceTargets(mapNoMove, s).map((t) => t.square));
-      for (const t of pieceTargets(mapA, s)) {
-        if (t.piece.color !== enemy || beforeSet.has(t.square)) continue;
-        const v = t.piece.type === 'k' ? 100 : VAL[t.piece.type];
-        if (v >= 3) { themes.add('discovered'); if (t.piece.type === 'k') themes.add('discoveredCheck'); info.discovered = { slider: s, target: t.square }; }
-      }
+  for (const s in mapA) {
+    const p = mapA[s];
+    if (p.color !== mover || s === to || !['b', 'r', 'q'].includes(p.type)) continue;
+    if (mv.flags.includes('k') || mv.flags.includes('q')) continue;
+    const beforeSet = new Set(pieceTargets(mapB, s).map((t) => t.square));
+    for (const t of pieceTargets(mapA, s)) {
+      if (t.piece.color !== enemy || beforeSet.has(t.square) || t.square === to) continue;
+      const isKing = t.piece.type === 'k';
+      if (!isKing && (VAL[t.piece.type] < 3 || !realTarget(t.square, t.piece.type, VAL[p.type]) || exposed(s))) continue;
+      themes.add('discovered'); if (isKing) themes.add('discoveredCheck'); info.discovered = { slider: s, target: t.square };
     }
   }
 

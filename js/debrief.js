@@ -46,15 +46,17 @@ export function debriefPanel(ctx, gameId, { onNavigate } = {}) {
     const line = (ic, t) => h('li', icon(ic, 15), h('span', t));
     const pts = [];
     if (d.opening && d.opening.name) pts.push(line('book', `Opening: ${d.opening.name}. You stayed in book for ${d.bookMoves} move${d.bookMoves === 1 ? '' : 's'}.`));
-    if (d.firstOpeningSlip) { const m = d.firstOpeningSlip; pts.push(line('alert', `Your first opening slip was move ${m.moveNo}. ${m.san} cost about ${Math.round(m.loss)} points; the engine preferred ${m.bestSan || 'another move'}.`)); }
+    if (d.firstOpeningSlip) { const m = d.firstOpeningSlip; pts.push(line('alert', `Your first opening slip was move ${m.moveNo}. ${m.san} lowered your winning chances by about ${Math.round(m.loss)}%; the engine preferred ${m.bestSan || 'another move'}.`)); }
     if (d.biggest) {
       const m = d.biggest; let why = '';
       try { why = m.bestUci || m.best ? whyShort(m.fenBefore, m.best) : ''; } catch (e) { why = ''; }
       pts.push(line('target', `Biggest mistake: move ${m.moveNo}, ${m.san} (${m.cls}).${m.bestSan ? ` Better was ${m.bestSan}${why ? `, because ${why}` : ''}.` : ''}`));
     }
     if (d.worstPhase) pts.push(line('trend', `Your weakest phase this game was the ${phaseLabel(d.worstPhase.phase).toLowerCase()} (${Math.round(d.worstPhase.acc)}%).${d.bestPhase && d.bestPhase.phase !== d.worstPhase.phase ? ` Strongest: ${phaseLabel(d.bestPhase.phase).toLowerCase()} (${Math.round(d.bestPhase.acc)}%).` : ''}`));
-    el.replaceChildren(h('div.card.flat', h('div.row.between', h('b', 'Coach debrief'), h('span.small.muted', `${d.counts.blunder} blunder${d.counts.blunder === 1 ? '' : 's'} · ${d.counts.mistake} mistake${d.counts.mistake === 1 ? '' : 's'} · ${d.counts.inaccuracy} inaccuracies`)),
-      h('div.row.nowrapr', ...bits, h('ul.debrief-list.grow', pts))),
+    const fix = d.counts.blunder + d.counts.mistake > 0;
+    el.replaceChildren(h('div.card.flat', h('div.row.between', h('b', 'Coach debrief'), h('span.small.muted', `${d.counts.blunder} blunder${d.counts.blunder === 1 ? '' : 's'} · ${d.counts.mistake} mistake${d.counts.mistake === 1 ? '' : 's'} · ${d.counts.inaccuracy} inaccurac${d.counts.inaccuracy === 1 ? 'y' : 'ies'}`)),
+      h('div.row.nowrapr', ...bits, h('ul.debrief-list.grow', pts)),
+        fix ? h('a.btn.primary.block.mt', { href: '#/train/mistakes' }, icon('repeat', 16), 'Fix these mistakes now') : null),
       nextStepCard(j, { compact: false }));
     el.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => onNavigate && onNavigate()));
   }

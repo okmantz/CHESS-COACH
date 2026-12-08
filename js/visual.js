@@ -226,7 +226,7 @@ export function whyMove({ fen, uci, pv = null, lines = [], idx = 0, rootColor = 
   const points = [];
 
   // 1) what the move does on the board
-  const doing = narrateInsight(ins, { phase: ph, max: 3 });
+  const doing = narrateInsight(ins, { phase: ph, max: 3, mine });
   // the generic fallback sentence ("It improves the knight...") is replaced by the real positional point when we can name one
   const generic = (t) => /^(It improves the|A pawn move|A king move|It (also )?protects the)/.test(t || '');
   let ideasHere = [];
@@ -309,7 +309,7 @@ export function whyMove({ fen, uci, pv = null, lines = [], idx = 0, rootColor = 
     try {
       const insR = moveInsight(after.fen(), reply);
       if (insR) {
-        const s = narrateInsight(insR, { phase: ph, max: 1 })[0] || '';
+        const s = narrateInsight(insR, { phase: ph, max: 1, mine: insR.mover === you })[0] || '';
         points.push({ kind: 'line', text: `Expected answer: ${insR.san}. ${s}` });
       }
     } catch (e) { /* ignore */ }
@@ -340,7 +340,7 @@ export function describePlayed({ fenBefore, uci, viewer, phase = null, max = 2, 
   if (!ins) return null;
   const after = new Chess(fenBefore);
   after.move({ from: ins.from, to: ins.to, promotion: uci[4] });
-  const sentences = narrateInsight(ins, { phase: phase || phaseOf(fenBefore), max });
+  const sentences = narrateInsight(ins, { phase: phase || phaseOf(fenBefore), max, mine: !viewer || ins.mover === viewer });
   let threats = [];
   if (withThreats && !after.isGameOver()) {
     try { threats = threatsAgainst(after.fen(), opp(ins.mover), { limit: 3 }).filter((t) => t.kind !== 'pin'); } catch (e) { threats = []; }

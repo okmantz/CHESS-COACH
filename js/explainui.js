@@ -29,7 +29,7 @@ export function explainPanel({ ctx, board, fen, known = null, title = null }) {
     board.setPosition(chess.fen(), { lastMove: last ? { from: last.from, to: last.to } : null, animate: false, check: checkSquare(chess) });
     back.classList.remove('hidden');
     // on a phone the board is above the explanation: bring it back into view so the variation can be seen
-    if (isPhone() && board.el.scrollIntoView) board.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (isPhone() && !document.body.classList.contains('in-game') && board.el.scrollIntoView) board.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
   function restore() {
     if (!saved) return;

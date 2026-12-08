@@ -283,6 +283,8 @@ export function parseTalk(text, fen) {
   const t = String(text || '').trim();
   if (!t) return { type: 'help' };
   const low = t.toLowerCase();
+  if (/\b(hanging|en prise|undefended|loose pieces?|(is|are) my [a-z0-9 ]{1,20}safe|can i (take|capture|win) (anything|something|a piece)|anything to (take|capture)|free pieces?)\b/i.test(t)) return { type: 'safety' };
+  if (/\b(why was (that|it)|what did i do wrong|was (that|it) (a )?(good|bad|mistake|blunder)|my last move)\b/i.test(t)) return { type: 'last' };
   const mv = movesInText(t, fen);
   const pushback = /\b(but|still|disagree|i think|i believe|no[,!.]|really\?|are you sure|not convinced|i prefer|isn'?t|doesn'?t|wouldn'?t|surely)\b/i.test(t);
   if (mv.length >= 2 && /\b(or|vs\.?|versus|better than|instead of|compared|than)\b/i.test(t)) return { type: 'compare', moves: mv.slice(0, 2) };

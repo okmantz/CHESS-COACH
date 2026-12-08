@@ -110,15 +110,15 @@ export function createTalk(o) {
   function endPreview() { if (activePreview && activePreview._end) activePreview._end(); activePreview = null; }
 
   /* ---------------------------------------------------------- what to say */
-  function moveText(fen, uci, max = 2) {
+  function moveText(fen, uci, max = 2, mine = true) {
     let ins = null; try { ins = moveInsight(fen, uci); } catch (e) { ins = null; }
-    const parts = ins ? narrateInsight(ins, { phase: phaseOf(fen), max }) : [];
+    const parts = ins ? narrateInsight(ins, { phase: phaseOf(fen), max, mine }) : [];
     const pos = whyShort(fen, uci);
     if (pos && !parts.some((x) => x.toLowerCase().includes(pos.slice(0, 20).toLowerCase()))) parts.unshift(pos.charAt(0).toUpperCase() + pos.slice(1) + '.');
     return parts.slice(0, max).join(' ');
   }
   /** The same explanation for one of THEIR moves: the narration speaks to the mover ("your pieces"), so turn it round. */
-  const theirText = (fen, uci) => (moveText(fen, uci, 1) || '').replace(/\byour\b/g, 'their').replace(/\bYour\b/g, 'Their').replace(/\byou\b/g, 'they').replace(/\bYou\b/g, 'They');
+  const theirText = (fen, uci) => (moveText(fen, uci, 1, false) || '').replace(/\byour\b/g, 'their').replace(/\bYour\b/g, 'Their').replace(/\byou\b/g, 'they').replace(/\bYou\b/g, 'They');
   const evalShort = (e) => { if (!e) return '?'; if (e.mate != null) return ((e.mate > 0) === (me === 'w') ? '#' : '-#') + Math.abs(e.mate); const v = (me === 'w' ? e.cp : -e.cp) / 100; return (v > 0 ? '+' : '') + v.toFixed(1); };
   const replyOf = (line) => (line && line.pv && line.pv[1]) || null;
 
@@ -338,8 +338,22 @@ export function createTalk(o) {
       scan && scan.theirs.length ? p(h('b', 'Them: '), scan.theirs.slice(0, 3).map((x) => x.text).join('; ') + '.') : null]);
   }
 
+  /** What can be won on each side right now, counted through every recapture. */
+  function safety() {
+    const fen = getFen();
+    const mine = hangingPieces(fen, me), theirs = hangingPieces(fen, me === 'w' ? 'b' : 'w');
+    const NM = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen' };
+    const list = (a) => a.slice(0, 3).map((x) => `${NM[x.type]} on ${x.square}`).join(', ');
+    board.clearOverlays();
+    board.setMarks(Object.fromEntries([...mine.map((x) => [x.square, 'warn']), ...theirs.map((x) => [x.square, 'good'])]));
+    say([h('div.talk-head', h('b', 'Loose pieces')),
+      p(link(mine.length ? `Yours that can be won: ${list(mine)}.` : 'Nothing of yours can be won by a capture right now.')),
+      p(link(theirs.length ? `Theirs you can win: ${list(theirs)}.` : 'None of their pieces can be won by a capture right now.')),
+      h('p.xs.muted', 'This counts captures only. Also look for forks, checks and threats.')], mine.length ? 'warn' : 'good');
+  }
+
   function help() {
-    const ex = ['Why not Nf3?', 'What does he want?', 'Can I attack the king?', 'Is e4 better than d4?', 'I am stuck', 'Should I trade pieces?'];
+    const ex = ['Why not Nf3?', 'What is hanging?', 'Why was that bad?', 'What does he want?', 'Can I attack the king?', 'Is e4 better than d4?', 'I am stuck', 'Should I trade pieces?'];
     say([p('Talk to me like a coach. You can ask:'), h('div.talk-examples', ex.map((t) => h('button.chip-s', { type: 'button', onclick: () => { input.value = t; input.focus({ preventScroll: true }); } }, t))),
       h('p.xs.muted', 'Name moves the normal way (Nf5, exd5, O-O) or in words ("knight to f5"). Turn on “Ask first” and every move you make on the board is discussed before it is played.')]);
   }
@@ -350,6 +364,8 @@ export function createTalk(o) {
     if (previewing) endPreview();
     const t = parseTalk(text, fen);
     say([h('p.talk-you', text)], 'talk-me');
+    if (t.type === 'safety') return safety();
+    if (t.type === 'last') return o.reviewLast ? o.reviewLast() : help();
     if (t.type === 'move') return discussMove(t.move.uci, { pushback: t.pushback || !!(lastTalk && lastTalk.uci === t.move.uci && lastTalk.tone !== 'agree') });
     if (t.type === 'compare') return compare(t.moves[0], t.moves[1]);
     if (t.type === 'threat') return theirIdea();
