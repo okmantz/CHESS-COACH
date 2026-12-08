@@ -583,3 +583,80 @@ details.chapter > .var-list { margin-bottom: 12px; }
 .talk-dots { display: inline-block; letter-spacing: 2px; animation: talkdots 1.1s infinite; }
 @keyframes talkdots { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .talk-dots { animation: none; } }
+
+/* update-ready bar (offline.js) */
+.update-bar { position: fixed; left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 80; margin: 0 auto; max-width: 420px; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); box-shadow: 0 8px 28px rgba(0,0,0,.45); }
+.update-bar span { flex: 1; font-weight: 700; }
+
+/* ============================================================ 13. phone game screen: one screen, nothing jumps
+   The page itself never scrolls. Board area has a fixed height; only the coach panel under it scrolls; buttons stay at the
+   bottom. Every element that appears and disappears (speech bubble, status line, captured pieces) has reserved space. */
+@media (max-width: 959px) and (orientation: portrait) {
+  body.in-game { overflow: hidden; }
+  body.in-game .page.game { height: 100dvh; min-height: 0; max-width: 560px; margin: 0 auto; overflow: hidden; display: flex; flex-direction: column; animation: none; padding: calc(4px + var(--safe-t)) 8px calc(6px + var(--safe-b)); }
+  body.in-game .game-layout.fit { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 6px; }
+  body.in-game .game-layout.fit .board-col { position: static; flex: none; gap: 4px; margin: 0; padding: 0; border: 0; box-shadow: none; background: none; backdrop-filter: none; }
+  body.in-game .game-layout.fit .board-box { width: min(100%, max(248px, calc(100dvh - 380px))); }
+  body.in-game .game-layout.fit .game-head { height: 30px; flex: none; }
+  body.in-game .game-layout.fit .stage { height: 60px; overflow: hidden; padding: 4px 10px 4px 4px; }
+  body.in-game .game-layout.fit .stage-body { min-width: 0; gap: 2px; }
+  body.in-game .game-layout.fit .stage .bubble { padding: 1px 8px; font-size: .74rem; line-height: 1.25; max-height: none; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; animation: none; }
+  body.in-game .game-layout.fit .stage .pname { font-size: .88rem; white-space: nowrap; overflow: hidden; }
+  body.in-game .game-layout.fit .board-col .player-bar.me, body.in-game .game-layout.fit .board-col > div > .player-bar { min-height: 0; height: 38px; padding: 2px 10px; border-radius: 12px; overflow: hidden; }
+  body.in-game .game-layout.fit .status-line { display: block; flex: none; height: 22px; min-height: 22px; line-height: 20px; padding: 0 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  body.in-game .game-layout.fit .status-line:empty { visibility: hidden; }
+
+  body.in-game .game-layout.fit .side-col { flex: 1; min-height: 0; max-height: none; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; overscroll-behavior: contain; padding: 0; }
+  body.in-game .game-layout.fit .side-col > * { flex: none; }
+  body.in-game .game-layout.fit .move-strip { order: 0; padding: 3px 6px; }
+  body.in-game .game-layout.fit .talk-bar { order: 1; padding: 6px; gap: 6px; }
+  body.in-game .game-layout.fit .coach-visual-note { order: 2; }
+  body.in-game .game-layout.fit .checklist { order: 3; }
+  body.in-game .game-layout.fit .checklist > div:last-child { max-height: none; }
+  body.in-game .game-layout.fit .dock { order: 2; min-height: 0; padding: 0; background: none; border: 0; box-shadow: none; }
+  body.in-game .game-layout.fit .dock-peek { display: none; }
+  body.in-game .game-layout.fit .actions-bar { order: 9; position: sticky; bottom: 0; z-index: 5; margin-top: auto; gap: 6px; padding-top: 4px; background: var(--bg); }
+  body.in-game .game-layout.fit .actions-bar .btn { min-height: 48px; padding: 5px 2px; }
+  body.in-game .game-layout.fit:has(.talk-bar) .board-box { width: min(100%, max(232px, calc(100dvh - 440px))); }
+}
+/* short phones: give the move list's and your own name bar's space to the board and the coach */
+@media (max-width: 959px) and (orientation: portrait) and (max-height: 700px) {
+  body.in-game .game-layout.fit .move-strip { display: none; }
+  body.in-game .game-layout.fit .stage { height: 48px; }
+  body.in-game .game-layout.fit .stage-peek { width: 34px; height: 34px; }
+  body.in-game .game-layout.fit .stage .bubble { -webkit-line-clamp: 1; }
+  body.in-game .game-layout.fit .board-box { width: min(100%, max(232px, calc(100dvh - 330px))); }
+  body.in-game .game-layout.fit .board-col .player-bar.me { height: 30px; }
+}
+@media (max-width: 959px) and (orientation: portrait) {
+  /* name and captured pieces share one line so the bars never grow or clip */
+  body.in-game .player-bar > div:has(> .pname) { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; flex-wrap: nowrap; overflow: hidden; }
+  body.in-game .player-bar .pname { margin: 0; white-space: nowrap; line-height: 1.3; }
+  body.in-game .player-bar .captured { margin: 0; min-height: 0; flex-wrap: nowrap; }
+  body.in-game .player-bar .avatar { width: 28px !important; height: 28px !important; flex: none; }
+  body.in-game .player-bar .clock { font-size: 1rem; padding: 2px 8px; min-width: 66px; }
+  body.in-game .stage .tier-tag, body.in-game .stage .crown-inline { display: none; }
+}
+@media (max-width: 959px) and (orientation: portrait) and (max-height: 700px) {
+  body.in-game .game-layout.fit .stage { height: 52px; }
+  body.in-game .game-layout.fit .board-col > .player-bar.me:not(:has(.clock:not(.hidden))) { display: none; }
+  body.in-game .game-layout.fit .board-box { width: min(100%, max(232px, calc(100dvh - 336px))); }
+  body.in-game .game-layout.fit:has(.talk-bar) .board-box { width: min(100%, max(216px, calc(100dvh - 400px))); }
+}
+
+/* narrow screens: compact filters, nothing wider than the screen */
+.path-openings { grid-template-columns: minmax(0, 1fr); }
+.path-opening > * { flex: none; }
+.path-opening > div:last-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 959px) {
+  .filters .chip-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; align-items: center; }
+  .filters .chip-row::-webkit-scrollbar { display: none; }
+  .filters .chip-row > * { flex: none; }
+}
+@media (max-width: 959px) and (orientation: portrait) {
+  body.in-game .player-bar > :first-child:not(:has(> .pname)) { width: 28px !important; height: 28px !important; flex: none; }
+  /* the question box stays reachable while answers scroll under it */
+  body.in-game .game-layout.fit .talk-bar { position: sticky; top: 0; z-index: 6; background: var(--surface); }
+}
+.twop-turn { text-align: center; min-height: 22px; line-height: 22px; font-weight: 700; flex: none; }
+.twop-turn .dot { display: inline-block; position: static; width: 9px; height: 9px; margin-right: 6px; vertical-align: baseline; }
