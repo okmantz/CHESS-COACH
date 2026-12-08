@@ -13,6 +13,7 @@ import { statBox, emptyState } from '../components.js';
 import { explainPanel, whyNotPanel } from '../explainui.js';
 import { continuePlay } from '../learn/continueplay.js';
 import { eyeTrainer } from '../learn/eye.js';
+import { safeDrill } from '../learn/safecheck.js';
 import { dailyState, markDaily, PUZZLE_GOAL } from '../daily.js';
 
 const THEMES = [
@@ -41,6 +42,7 @@ export default async function trainPage(view, ctx) {
   else if (mode === 'puzzles') teardown = puzzleRunner(root, ctx, { theme: ctx.query.theme || null, count: +ctx.query.n || 0 }, hub);
   else if (mode === 'rush') teardown = rushRunner(root, ctx, hub);
   else if (mode === 'eye') teardown = eyeTrainer(root, ctx, () => ctx.navigate('#/train'));
+  else if (mode === 'safe') teardown = safeDrill(root, ctx, () => ctx.navigate('#/train'));
   else if (mode === 'mistakes') teardown = mistakeRunner(root, ctx, { tag: ctx.query.tag || null }, hub);
   else hub();
   return () => teardown();
@@ -53,8 +55,8 @@ function hubView(ctx) {
   const stat = (t) => { const x = s.puzzles.themes[t]; return x && x.attempts ? Math.round((100 * x.solved) / x.attempts) + '%' : '—'; };
   const day = dailyState();
   const steps = [
-    { done: day.eye, title: 'Warm up your eye', sub: 'Checks, captures, threats, activate: 5 positions or one coached game.', href: '#/train/eye' },
-    { done: day.puzzle >= PUZZLE_GOAL, title: `Solve ${PUZZLE_GOAL} puzzles`, sub: `${Math.min(day.puzzle, PUZZLE_GOAL)} of ${PUZZLE_GOAL} done. After each one the coach explains why, and you can play it out.`, href: `#/train/puzzles?n=${PUZZLE_GOAL}` },
+    { done: day.eye, title: 'Safe or blunder?', sub: '10 quick checks. The habit that saves the most games.', href: '#/train/safe' },
+    { done: day.puzzle >= PUZZLE_GOAL, title: `Solve ${PUZZLE_GOAL} puzzles`, sub: `${Math.min(day.puzzle, PUZZLE_GOAL)} of ${PUZZLE_GOAL} done. The coach explains each one.`, href: `#/train/puzzles?n=${PUZZLE_GOAL}` },
     due.length
       ? { done: day.mistake, title: 'Fix one of your own mistakes', sub: `${due.length} from your games ${due.length === 1 ? 'is' : 'are'} due.`, href: '#/train/mistakes' }
       : { done: day.mistake, title: 'Play and review a game', sub: 'Your mistakes turn into training positions here.', href: '#/coach-play' },
@@ -62,7 +64,7 @@ function hubView(ctx) {
   const nextAt = steps.findIndex((x) => !x.done);
   const card = (href, ic, title, sub) => h('a.card.click', { href }, h('div.row.nowrapr', h('div.course-icon', ic), h('div.grow', h('b', title), h('div.small.muted', sub)), icon('right', 16)));
   return h('div',
-    pageHead('Train', { eyebrow: 'Practice', sub: 'Do the three steps in order. About 15 minutes.' }),
+    pageHead('Train', { eyebrow: 'Practice', sub: 'Three steps, about 15 minutes.' }),
     h('div.card.mb.today',
       h('div.row.between', h('b', "Today's session"), h('span.tag', { class: nextAt < 0 ? 'good' : 'accent' }, nextAt < 0 ? 'Complete' : `Step ${nextAt + 1} of 3`)),
       h('div.today-list', steps.map((x, i) => h('a.today-step', { href: x.href, class: x.done ? 'done' : i === nextAt ? 'next' : '' },
@@ -71,6 +73,7 @@ function hubView(ctx) {
         i === nextAt ? h('span.btn.primary.small', 'Start') : icon('right', 16))))),
     h('h3', 'Practise one skill'),
     h('div.grid.g2.mb',
+      card('#/train/safe', icon('check', 22), 'Safe or blunder?', s.safeBest ? `Stop hanging pieces · best ${s.safeBest}/10` : 'Stop hanging pieces'),
       card('#/train/eye', icon('eye', 22), 'Eye trainer (CCTA)', 'Learn to see checks, captures and threats'),
       card('#/train/puzzles', icon('sparkle', 22), 'Adaptive puzzles', 'Difficulty follows your results'),
       card('#/train/mistakes', icon('target', 22), 'Your own mistakes', s.mistakes.length ? `${due.length} due · ${s.mistakes.length} saved` : 'Analyze a game to fill this'),

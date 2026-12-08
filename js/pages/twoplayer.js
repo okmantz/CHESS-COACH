@@ -153,7 +153,7 @@ function gameView(view, ctx, cfg, resume, back, rematch) {
   function narrate(fenBefore, mv) {
     if (!talk) return;
     let d = null;
-    try { d = describePlayed({ fenBefore, uci: uciOf(mv), viewer: null }); } catch (e) { d = null; }
+    try { d = describePlayed({ fenBefore, uci: uciOf(mv), viewer: mv.color === 'w' ? 'b' : 'w' }); } catch (e) { d = null; }
     if (!d) return;
     const who = st.names[mv.color === 'w' ? 0 : 1];
     const text = [d.sentences.join(' '), d.threatText].filter(Boolean).join(' ');

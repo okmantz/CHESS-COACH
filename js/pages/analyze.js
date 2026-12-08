@@ -129,7 +129,7 @@ function reviewScreen(view, ctx, record, toInput, setTeardown) {
   game.fens = fens; game.ucis = ucis;
   // reviews made by an older judging engine are re-analysed automatically; current ones just need their commentary rebuilt
   const stale = !!record.review && record.review.version !== REVIEW_VERSION;
-  let review = record.review && !stale ? attachCoach(record.review) : null;
+  let review = record.review && !stale ? attachCoach(record.review, record.color) : null;
   let ply = review ? 0 : 0;
   let cancelled = false, alive = true;
   let variation = null; // {chess, fen, from}
@@ -162,6 +162,7 @@ function reviewScreen(view, ctx, record, toInput, setTeardown) {
           onProgress: (p, i) => { big.textContent = Math.round(p * 100) + '%'; bar.firstChild.style.width = p * 100 + '%'; lbl.textContent = `Move ${i + 1} of ${fens.length}`; },
         });
         if (cancelled || !alive) return;
+        attachCoach(review, record.color);
         // persist
         const id = store.saveGame({ ...record, review: compactReview(review), depth: undefined, moves: game.sans.length });
         record.id = id; record.review = review;
@@ -575,7 +576,7 @@ function reviewScreen(view, ctx, record, toInput, setTeardown) {
 
     function pickSide() {
       const m = modal(h('div.col', h('p', 'Which side did you play? The coach will learn from your mistakes in this game.'),
-        h('div.row', ['w', 'b'].map((c) => h('button.btn.grow', { onclick: () => { record.color = c; store.saveGame({ id: record.id, color: c }); store.setGameMistakes(record.id, extractMistakes(review, c)); m.close(); toast('Added to your coaching profile', 'good'); } }, c === 'w' ? 'White' : 'Black')))), { title: 'I played…' });
+        h('div.row', ['w', 'b'].map((c) => h('button.btn.grow', { onclick: () => { record.color = c; store.saveGame({ id: record.id, color: c }); store.setGameMistakes(record.id, extractMistakes(review, c)); attachCoach(review, c); goTo(ply, false); m.close(); toast('Added to your coaching profile', 'good'); } }, c === 'w' ? 'White' : 'Black')))), { title: 'I played…' });
     }
 
     const onKey = (e) => {

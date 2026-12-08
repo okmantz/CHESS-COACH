@@ -12,7 +12,7 @@ export default async function path(view) {
   const rec = j.recs.slice(0, 3);
   view.replaceChildren(h('div.page.path-page',
     h('h1', 'My path'),
-    h('p.muted', 'The coach reads your games and tells you exactly what to do next. Follow the steps in order.'),
+    h('p.muted', 'Your next steps, based on your games.'),
     nextStepCard(j),
     h('div.card.mb', h('div.card-title', icon('chart', 18), 'What your games say'), phaseMeters(j.profile), h('p.small.muted.mt', weakNote),
       j.topTag ? h('p.small', h('b', 'Most common mistake: '), `${j.topTag.label} (${j.topTag.count}×). `, h('a', { href: j.topTag.tag && TAGS[j.topTag.tag] ? '#/coach' : '#/train' }, 'Train it')) : null),

@@ -1,3 +1,4 @@
+import { offlineStatus } from '../offline.js';
 import * as store from '../store.js';
 import { h, icon, toast, avatar, confirmDialog, download, pickFile, readFile, pageHead } from '../ui.js';
 import { rankOf } from '../rating.js';
@@ -48,6 +49,7 @@ export default async function profilePage(view, ctx) {
             h('div.row', h('button.btn', { onclick: () => download(`chess-coach-backup-${store.today()}.json`, store.exportJson(), 'application/json') }, icon('download', 16), 'Export'),
               h('button.btn', { onclick: async () => { const f = await pickFile('.json'); if (!f) return; try { store.importJson(await readFile(f)); toast('Backup restored', 'good'); draw(); } catch (e) { toast('That file is not a Chess Coach backup', 'bad'); } } }, icon('upload', 16), 'Import'),
               h('button.btn.danger', { onclick: async () => { if (await confirmDialog('Erase ALL games, ratings and progress on this device?', { ok: 'Erase everything', danger: true })) { store.resetAll(); toast('Everything erased'); location.hash = '#/'; location.reload(); } } }, icon('trash', 16), 'Erase'))),
+          h('div.card', h('div.card-title', 'Offline'), offlineLine()),
           h('div.card', h('div.card-title', 'Install as an app'), ctx.app.installed ? h('p.small.muted', 'Chess Coach is installed on this device. ✓') : h('div', h('p.small.muted', 'Add it to your home screen for a full-screen, offline-ready app.'), h('button.btn.primary', { onclick: async () => { if (!(await ctx.app.install())) toast('iPhone/iPad: tap Share → Add to Home Screen. Android/desktop: use the browser menu → Install app.'); } }, icon('download', 16), 'Install'))),
           h('div.card.small.muted', h('b', 'Credits'), h('div', 'Engine: Stockfish (GPL-3.0) via Stockfish.js WASM build. Rules: chess.js (BSD). Pieces: cburnett (CC BY-SA 3.0). The coach is rule-based and powered by Stockfish evaluations — it is not a language model.')))));
   };
@@ -57,6 +59,15 @@ export default async function profilePage(view, ctx) {
 function segRow(title, opts, cur, key, set) {
   return h('div.setting', h('div.s-title', title), h('div.seg', opts.map(([k, l]) => h('button', { class: cur === k ? 'active' : '', onclick: () => set((st) => { st.settings[key] = k; }) }, l))));
 }
+function offlineLine() {
+  const el = h('p.small.muted', 'Checking…');
+  offlineStatus().then((s) => {
+    el.textContent = s && s.ready ? 'Ready. Everything, including the engine, is saved on this device. ✓'
+      : 'Not saved yet. Stay online for a minute, then reopen the app once.';
+  });
+  return el;
+}
+
 function previewBoard(settings) {
   const box = h('div.preview-wrap');
   const b = new Board(h('div'), { orientation: 'w', coords: settings.coords, legalDots: false, interactive: false, animate: false });

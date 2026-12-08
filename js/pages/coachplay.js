@@ -15,7 +15,8 @@ import { judgeMove, searchPosition } from '../judge.js';
 import { moveAccuracy } from '../evalmath.js';
 import { threatsAgainst, hangingPieces, targetsFor, positionFacts, moveInsight, narrateInsight } from '../insight.js';
 import { moveFeatures, phaseOf } from '../themes.js';
-import { makeHint, describeMove, phaseAdvice, explainMove, sanOf } from '../coach.js';
+import { makeHint, describeMove, phaseAdvice, explainMove, sanOf, settledGain } from '../coach.js';
+import { VAL as VALUE } from '../themes.js';
 import { buildPgn, START_FEN, accuracyToRating } from '../analysis.js';
 import { coachCard, runTask, playerBar } from '../components.js';
 import { opponentStage, coachDock, moveStrip, isMobile } from '../gameui.js';
@@ -139,6 +140,7 @@ function gameView(view, ctx, cfg, back) {
     say: (nodes, kind) => dock.say(nodes, kind),
     playUci: (u) => playFromTalk(u),
     restore: () => restoreBoard(),
+    reviewLast: () => reviewLast(),
     onHelp: (fen) => { hintedFens.add(fen.split(' ').slice(0, 4).join(' ')); },
   }) : null;
   const status = h('div.small.muted.center.status-line', { style: { minHeight: '18px' } });
@@ -203,9 +205,9 @@ function gameView(view, ctx, cfg, back) {
     const ph = phase();
     const nm = (t) => `${PN[t.type] || 'piece'} on ${t.square}`;
     const items = [];
-    items.push({ q: last ? `What did ${last.san} change?` : 'It is your move — what does the opening checklist say?', a: last ? (th.length ? th.slice(0, 2).map((t) => t.text).join(' ') : 'It makes no direct threat — you have time to improve your position.') : phaseAdvice(fen, me, 'opening'), kind: th.length ? 'warn' : 'ok', squares: th.flatMap((t) => t.squares) });
-    items.push({ q: 'Can you win something?', a: win.length ? `The ${win.slice(0, 2).map(nm).join(' and ')} ${win.length > 1 ? 'are' : 'is'} loose or attackable.` : 'Nothing is hanging right now — look for checks and threats instead.', kind: win.length ? 'good' : 'ok', squares: win.map((t) => t.square) });
-    items.push({ q: 'Is everything of yours safe?', a: hang.length ? `Careful: your ${hang.slice(0, 2).map(nm).join(' and ')} could be captured.` : 'Everything is protected. After your move, check that this is still true.', kind: hang.length ? 'warn' : 'ok', squares: hang.map((t) => t.square) });
+    items.push({ q: last ? `What did ${last.san} change?` : 'It is your move — what does the opening checklist say?', a: last ? (th.length ? th.slice(0, 2).map((t) => t.text).join(' ') : 'I find no one-move threat. Still check their checks and captures.') : phaseAdvice(fen, me, 'opening'), kind: th.length ? 'warn' : 'ok', squares: th.flatMap((t) => t.squares) });
+    items.push({ q: 'Can you win something?', a: win.length ? `Yes: look at the ${win.slice(0, 2).map(nm).join(' and the ')}.` : 'No capture wins material right now. Look for checks and threats instead.', kind: win.length ? 'good' : 'ok', squares: win.map((t) => t.square) });
+    items.push({ q: 'Is everything of yours safe?', a: hang.length ? `Careful: your ${hang.slice(0, 2).map(nm).join(' and ')} could be captured.` : 'Nothing of yours can be won by a capture right now. Check again after you choose a move.', kind: hang.length ? 'warn' : 'ok', squares: hang.map((t) => t.square) });
     if (ph === 'opening') items.push({ q: 'Opening checklist', a: phaseAdvice(fen, me, 'opening'), kind: 'ok', squares: [] });
     const reveal = new Set();
     const render = () => checkBody.replaceChildren(
@@ -222,7 +224,7 @@ function gameView(view, ctx, cfg, back) {
     let ins = null;
     try { ins = moveInsight(fenBefore, uci); } catch (e) { ins = null; }
     if (!ins) return null;
-    const sentences = narrateInsight(ins, { phase: phase(), max: full ? 3 : 1 });
+    const sentences = narrateInsight(ins, { phase: phase(), max: full ? 3 : 1, mine: false });
     const nodes = [h('p', h('b', `${L.who} played ${ins.san}. `), sentences.join(' '))];
     const fenNow = chess.fen();
     const th = guided ? threatsAgainst(fenNow, me, { limit: 4 }).filter((t) => !/\bpin/i.test(t.text)).slice(0, 2) : [];
@@ -358,7 +360,7 @@ function gameView(view, ctx, cfg, back) {
     let q, tell;
     const mated = j.playedEval && j.playedEval.mate != null && ((j.playedEval.mate < 0) === (me === 'w'));
     if (mated) { q = `Wait. After ${mv.san}, look at every check your opponent has. Is your king really safe?`; tell = reply ? `${reply.san} leads to a forced checkmate.` : 'There is a forced checkmate against you.'; if (reply) squares.push(replyUci.slice(2, 4)); }
-    else if (reply && reply.info.captured) { const sq = replyUci.slice(2, 4); squares.push(sq); q = `Hold on. After ${mv.san}, what can your opponent capture? Look at ${sq}.`; tell = `${reply.san} wins your ${PN[reply.info.captured] || 'piece'} on ${sq}.`; }
+    else if (reply && reply.info.captured && settledGain(after.fen(), (j.playedPv || []).slice(1)) - (mv.captured ? VALUE[mv.captured] : 0) > 0) { const sq = replyUci.slice(2, 4); squares.push(sq); q = `Hold on. After ${mv.san}, what can your opponent capture? Look at ${sq}.`; tell = `${reply.san} starts a sequence that wins material from you.`; }
     else if (reply && (reply.themes.includes('fork') || reply.themes.includes('pin') || reply.themes.includes('skewer'))) { const t = ['fork', 'pin', 'skewer'].find((x) => reply.themes.includes(x)); squares.push(replyUci.slice(2, 4)); q = `Hold on. Your opponent has a strong reply to ${mv.san}. Can a single enemy piece attack two of yours (a ${t})?`; tell = `${reply.san} would give them a ${t}.`; }
     else if (reply) { squares.push(replyUci.slice(2, 4)); q = `Hold on — ${mv.san} gives your opponent a strong answer. What is the most dangerous thing they can do next?`; tell = `The engine's answer is ${reply.san}; it leaves you clearly worse.`; }
     else { q = `Hold on — the engine thinks ${mv.san} is a ${j.cls}. Re-check what it leaves undefended.`; tell = 'It leaves you clearly worse than other moves.'; }
@@ -392,23 +394,41 @@ function gameView(view, ctx, cfg, back) {
     if (checkEnd()) return;
     botTurn();
   }
+  /** Show the position before `rec` with the engine's move drawn on it, then return to the game. */
+  function showBetter(rec) {
+    if (over || busy || !rec.j || !rec.j.best) return;
+    const u = rec.j.best;
+    board.setPosition(rec.fenBefore, { animate: false });
+    board.setInteractive(false); board.clearOverlays();
+    board.setArrows([{ from: u.slice(0, 2), to: u.slice(2, 4), color: '#5fc88f', opacity: 0.95 }, { from: rec.uci.slice(0, 2), to: rec.uci.slice(2, 4), color: COL.reply, opacity: 0.8, dash: true }]);
+    const note = say([h('p', h('b', `Better was ${sanOf(rec.fenBefore, u)}`), ' (green). You played the red dashed move.'),
+      h('button.btn.small.primary', { onclick: () => { restoreBoard(); note.remove(); } }, icon('undo', 14), 'Back to the game')], 'good');
+  }
+  const reviewLast = () => {
+    const rec = recs[recs.length - 1];
+    if (!rec || !rec.j) { sayText('Make a move first, then I can tell you about it.'); return; }
+    const best = sanOf(rec.fenBefore, rec.j.best);
+    if (rec.cls === 'blunder' || rec.cls === 'mistake' || rec.cls === 'inaccuracy') say([h('p', h('b', `${rec.san}: ${NICE[rec.cls]}.`)), whyMistake(rec)], 'bad');
+    else say([h('p', h('b', `${rec.san}: ${NICE[rec.cls]}.`), rec.j.isTop ? ' It was the engine\u2019s first choice.' : ` The engine slightly preferred ${best}.`)], 'good');
+  };
   function feedback(rec, mv) {
     const f = moveFeatures(rec.fenBefore, rec.uci);
     if (!guided) { if (rec.overridden) sayText(`You played ${mv.san} against the warning. The report will cover it.`); return; }
+    const better = () => h('button.btn.small', { onclick: () => showBetter(rec) }, icon('target', 14), 'Show better move');
     if (rec.cls === 'blunder' || rec.cls === 'mistake') {
-      const b = say([h('p', h('b', `${mv.san}: ${NICE[rec.cls]}.`), ' We will study it together in the report.'), h('button.btn.small', { onclick: (e) => { e.currentTarget.replaceWith(whyMistake(rec, mv)); } }, icon('eye', 14), 'Why was that a mistake?')], 'bad');
-      void b;
+      say([h('p', h('b', `${mv.san}: ${NICE[rec.cls]}.`)),
+        h('div.row.tight', h('button.btn.small', { onclick: (e) => { e.currentTarget.replaceWith(whyMistake(rec)); } }, icon('eye', 14), 'Why?'), better())], 'bad');
     } else if (rec.cls === 'inaccuracy') {
-      sayText(`${mv.san} is playable, but there was a more accurate move. I will show you in the report.`);
+      say([h('p', h('b', `${mv.san} is playable`), ', but there was a more accurate move.'), better()], 'warn');
     } else if (rec.cls === 'brilliant' || rec.cls === 'great') {
-      sayText(`${mv.san} — ${NICE[rec.cls]}! ${f ? `It ${describeMove(f, mv.san)}.` : ''}`, 'good');
-    } else if (rec.cls === 'best' || rec.cls === 'excellent') {
-      sayText(`${mv.san} — ${NICE[rec.cls].toLowerCase()}. ${f ? `It ${describeMove(f, mv.san)}.` : ''}`, 'good');
+      sayText(`${mv.san}: ${NICE[rec.cls]}! ${f ? `It ${describeMove(f, mv.san)}.` : ''}`, 'good');
+    } else if (rec.cls === 'best' || rec.cls === 'excellent' || (rec.cls === 'good' && sup === 'high')) {
+      sayText(`${mv.san}: ${NICE[rec.cls].toLowerCase()}. ${f ? `It ${describeMove(f, mv.san)}.` : ''}`, 'good');
     }
     sfx(rec.cls === 'blunder' || rec.cls === 'mistake' ? 'bad' : 'good');
   }
   /** Immediate, short explanation of a mistake the player chose to play (built from the engine verdict). */
-  function whyMistake(rec, mv) {
+  function whyMistake(rec) {
     const wrap = h('div');
     try {
       const j = rec.j;
