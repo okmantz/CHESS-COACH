@@ -15,7 +15,7 @@ export const CONFIG = {
   sicilian: { premise: 'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6', prefer: ['e5', 'e6', 'Be7', 'Nbd7', 'b5', 'Bb7', 'Qc7', 'O-O', 'Nc6', 'Be6', 'h6'] },
   french: { premise: 'e4 e6 d4 d5', prefer: ['c5', 'Nc6', 'Qb6', 'Nge7', 'Bd7', 'Nf6', 'Be7', 'O-O', 'f6', 'Bb4', 'dxe4'] },
   'caro-kann': { premise: 'e4 c6 d4 d5', prefer: ['dxe4', 'Bf5', 'Nd7', 'Ngf6', 'e6', 'Be7', 'h6', 'Bg6', 'O-O', 'Qc7', 'c5'] },
-  scandinavian: { premise: 'e4 d5', prefer: ['Qxd5', 'Qa5', 'Nf6', 'c6', 'Bf5', 'e6', 'Bg4', 'Nc6', 'O-O-O', 'Bb4'] },
+  scandinavian: { premise: 'e4 d5', keep: ['Qa5'], prefer: ['Qxd5', 'Qa5', 'Nf6', 'c6', 'Bf5', 'e6', 'Bg4', 'Nc6', 'O-O-O', 'Bb4'] },
   qgd: { premise: 'd4 d5 c4 e6', prefer: ['Nf6', 'Be7', 'O-O', 'Nbd7', 'c6', 'h6', 'dxc4', 'b6', 'Bb7', 'Ne4', 'c5'] },
   'kings-indian': { premise: 'd4 Nf6 c4 g6', focus: true, prefer: ['Bg7', 'd6', 'O-O', 'e5', 'Nc6', 'Nbd7', 'c5', 'f5', 'exd4', 'Ne8', 'Nh5', 'a6', 'Re8', 'Qe8', 'c6', 'Na6', 'Qe7', 'Ne7', 'Rb8', 'b5', 'a5'] },
   scotch: { premise: 'e4 e5 Nf3 Nc6 d4', prefer: ['Nxd4', 'Bc4', 'Nxc6', 'Nb3', 'O-O', 'Nc3', 'Be3', 'Qd2', 'Qe2', 'h3'] },

@@ -21,6 +21,7 @@ import { judgeMove } from '../judge.js';
 import { whyShort as positionalWhy } from '../ideas.js';
 import { sanOf } from '../coach.js';
 import { explorer } from './explorer.js';
+import { studyPlan, TIERS } from '../openingorder.js';
 
 export const lineStats = (courseId, li) => (store.get().lessons.openings[courseId] || { lines: {} }).lines[li] || { n: 0, ok: 0 };
 export function courseProgress(course) {
@@ -35,6 +36,7 @@ function record(courseId, li, clean) {
 
 export function openingCourse(root, ctx, course, back) {
   const tree = buildTree(course);
+  const plan = studyPlan(course);      // main line first, then key variations, then sub-lines
   const st = { mode: 'watch', li: 0 };
   let teardown = () => {};
   const head = h('div');
@@ -66,52 +68,71 @@ export function openingCourse(root, ctx, course, back) {
     return h('div.card.flat.mb.map-note', h('div.eyebrow', 'Repertoire map'), ...rows, h('div.mt-s', h('a.small', { href: '#/learn/openings', onclick: () => store.update((s) => { s.settings.openingsView = { ...(s.settings.openingsView || {}), view: 'map' }; }) }, 'See the whole map →')));
   }
 
-  /** What to do next: the first variation you have not learned yet, plus the whole-course drills. */
+  const learnedIn = (set) => set.filter((i) => lineStats(course.id, i).ok >= 1).length;
+  const learnSet = (set) => { st.li = set.find((i) => lineStats(course.id, i).ok < 1) ?? set[0]; start('learn', { chapter: set }); };
+
+  /** What to do next, and the three levels of the opening with your progress in each. */
   function startCard() {
-    const next = course.lines.findIndex((_, i) => lineStats(course.id, i).ok < 1);
-    const learned = course.lines.filter((_, i) => lineStats(course.id, i).ok >= 1).length;
+    const next = plan.sequence.find((i) => lineStats(course.id, i).ok < 1);
+    const learned = learnedIn(plan.sequence);
+    const level = (t, k) => {
+      const set = plan.tiers[k];
+      if (!set.length) return null;
+      const n = learnedIn(set), done = n === set.length;
+      return h('div.level-row', { class: done ? 'done' : next != null && plan.tierOf(next) === t.id ? 'next' : '' },
+        h('span.today-num', done ? icon('check', 15) : String(t.id)),
+        h('div.grow', h('b', t.name), h('div.xs.muted', `${n} of ${set.length} learned. ${t.hint}`)),
+        h('div.row.tight', h('button.chip', { onclick: () => learnSet(set) }, 'Learn'), h('button.chip', { onclick: () => start('drill', { only: set }) }, 'Drill')));
+    };
     return h('div.card.mb.op-start',
-      h('div.row.between', h('b', next < 0 ? 'Every variation learned — keep them sharp' : learned ? 'Continue where you left off' : 'Start here'), h('span.xs.muted', `${learned} of ${course.lines.length} variations learned`)),
-      next >= 0 ? h('div.small.muted.mt-s', `Next up: ${course.lines[next].name}`) : null,
-      h('div.row.mt', next >= 0 ? h('button.btn.primary', { onclick: () => { st.li = next; start('learn'); } }, icon('play', 16), 'Learn next variation') : null,
-        h('button.btn' + (next < 0 ? '.primary' : ''), { onclick: () => start('drill') }, icon('zap', 16), 'Drill all ' + course.lines.length),
+      h('div.row.between', h('b', next == null ? 'Every variation learned — keep them sharp' : learned ? 'Continue where you left off' : 'Start here'), h('span.xs.muted', `${learned} of ${course.lines.length} learned`)),
+      next != null ? h('div.small.muted.mt-s', `Next up (${TIERS[plan.tierOf(next) - 1].name.replace(/s$/, '').toLowerCase()}): ${course.lines[next].name}`) : null,
+      h('div.row.mt', next != null ? h('button.btn.primary', { onclick: () => { st.li = next; start('learn', { chapter: plan.sequence }); } }, icon('play', 16), 'Learn next variation') : null,
+        h('button.btn' + (next == null ? '.primary' : ''), { onclick: () => start('drill') }, icon('zap', 16), 'Drill all ' + course.lines.length),
         h('button.btn', { onclick: () => start('explore') }, icon('sliders', 16), 'Explore'),
-        h('button.btn', { onclick: () => start('explore', { quiz: true }) }, icon('target', 16), 'Quiz me')));
+        h('button.btn', { onclick: () => start('explore', { quiz: true }) }, icon('target', 16), 'Quiz me')),
+      h('div.level-list.mt', TIERS.map(level)));
   }
 
-  /** All variations, grouped into chapters (the opponent's first choice) with a filter box. */
+  /** Every variation in study order: the main line, the key variations, then sub-lines grouped under what they branch from. */
   function variationList() {
     const wrap = h('div'); const listBox = h('div');
     const f = { q: '', only: 'all' };
-    const chapters = course.chapters && course.chapters.length ? course.chapters : [{ name: 'All variations', plan: '' }];
-    const rowOf = (l, i) => h('div.card.var-row', { onclick: () => { st.li = i; start('learn'); } },
-      h('div.row.between.nowrapr', h('b.var-name', (l.trap ? '🪤 ' : '') + l.name), mastery(i)),
-      h('div.opening-moves', sansText(parseLine(l.moves).map((x) => x.san), 10)),
-      h('div.row.mt-s.tight', ...[['Watch', 'watch'], ['Learn', 'learn'], ['Practice', 'practice']].map(([t, m]) => h('span.chip', { onclick: (e) => { e.stopPropagation(); st.li = i; start(m); } }, t)), h('span.xs.muted', `${lineStats(course.id, i).n} attempts`)));
+    const rowOf = (i) => {
+      const l = course.lines[i], br = plan.branch(i);
+      return h('div.card.var-row', { class: i === plan.main ? 'is-main' : '', onclick: () => { st.li = i; start('learn'); } },
+        h('div.row.between.nowrapr', h('b.var-name', (l.trap ? '🪤 ' : '') + l.name), mastery(i)),
+        br ? h('div.xs.var-branch', br.text) : null,
+        h('div.opening-moves', sansText(parseLine(l.moves).map((x) => x.san), i === plan.main ? 16 : 10)),
+        h('div.row.mt-s.tight', ...[['Watch', 'watch'], ['Learn', 'learn'], ['Practice', 'practice']].map(([t, m]) => h('span.chip', { onclick: (e) => { e.stopPropagation(); st.li = i; start(m); } }, t)), h('span.xs.muted', `${lineStats(course.id, i).n} attempts`)));
+    };
     const drawList = () => {
       const q = f.q.trim().toLowerCase();
-      const ok = (l, i) => (f.only === 'all' || (f.only === 'todo' ? lineStats(course.id, i).ok < 1 : f.only === 'traps' ? !!l.trap : lineStats(course.id, i).ok >= 1)) && (!q || `${l.name} ${l.moves.replace(/\{[^}]*\}/g, '')}`.toLowerCase().includes(q));
-      const blocks = chapters.map((ch, ci) => {
-        const idx = course.lines.map((l, i) => i).filter((i) => (course.lines[i].chapter ?? 0) === ci && ok(course.lines[i], i));
-        if (!idx.length) return null;
-        const all = course.lines.map((l, i) => i).filter((i) => (course.lines[i].chapter ?? 0) === ci);
-        const done = all.filter((i) => lineStats(course.id, i).ok >= 1).length;
-        const subs = [...new Set(idx.map((i) => course.lines[i].sub || ''))];
-        const body = subs.length > 1 && idx.length > 8
-          ? subs.map((sb) => h('div.var-sub', sb ? h('div.var-sub-title', `After ${sb}`) : null, ...idx.filter((i) => (course.lines[i].sub || '') === sb).map((i) => rowOf(course.lines[i], i))))
-          : idx.map((i) => rowOf(course.lines[i], i));
-        return h('details.card.chapter', { open: !!q || chapters.length === 1 || ci === 0 },
-          h('summary', h('div.row.between.nowrapr', h('b', ch.name), h('span.xs.muted', `${done}/${all.length}`))),
-          ch.plan ? h('div.small.muted.chapter-plan', ch.plan) : null,
-          h('div.row.tight.mt-s', h('span.chip', { onclick: () => { st.li = all[0]; start('learn', { chapter: all }); } }, 'Learn this chapter'), h('span.chip', { onclick: () => start('drill', { only: all }) }, 'Drill this chapter')),
-          h('div.var-list.mt-s', ...body));
-      }).filter(Boolean);
+      const ok = (i) => { const l = course.lines[i]; return (f.only === 'all' || (f.only === 'todo' ? lineStats(course.id, i).ok < 1 : f.only === 'traps' ? !!l.trap : lineStats(course.id, i).ok >= 1)) && (!q || `${l.name} ${l.moves.replace(/\{[^}]*\}/g, '')}`.toLowerCase().includes(q)); };
+      const blocks = [];
+      const [mains, keys, subs] = plan.tiers.map((t) => t.filter(ok));
+      if (mains.length) blocks.push(h('div.tier', h('h3', '1 · Main line'), ...mains.map(rowOf)));
+      if (keys.length) blocks.push(h('div.tier', h('h3', '2 · Key variations'), h('div.var-list', ...keys.map(rowOf))));
+      if (subs.length) {
+        blocks.push(h('h3', '3 · Sub-lines'));
+        for (const ch of plan.chapters) {
+          const set = new Set(plan.tiers[2]);
+          const all = ch.lines.filter((i) => set.has(i)), idx = all.filter(ok);
+          if (!idx.length) continue;
+          blocks.push(h('details.card.chapter', { open: !!q || f.only !== 'all' },
+            h('summary', h('div.row.between.nowrapr', h('b', `Branches in ${ch.name}`), h('span.xs.muted', `${learnedIn(all)}/${all.length}`))),
+            ch.plan ? h('div.small.muted.chapter-plan', ch.plan) : null,
+            h('div.row.tight.mt-s', h('span.chip', { onclick: () => learnSet(ch.lines) }, 'Learn this group'), h('span.chip', { onclick: () => start('drill', { only: ch.lines }) }, 'Drill this group')),
+            h('div.var-list.mt-s', ...idx.map(rowOf))));
+        }
+      }
       listBox.replaceChildren(...(blocks.length ? blocks : [h('div.card.flat.center', h('b', 'No variations match'))]));
     };
     const filters = h('div.chip-row', ...[['all', 'All'], ['todo', 'Not learned'], ['done', 'Learned'], ...(course.lines.some((l) => l.trap) ? [['traps', 'Traps']] : [])].map(([k, l]) => h('button.learn-chip', { class: k === f.only ? 'active' : '', onclick: (e) => { f.only = k; filters.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === e.currentTarget)); drawList(); } }, l)));
     const search = h('div.search-box', icon('search', 18), h('input', { type: 'search', placeholder: 'Find a variation — e.g. Bc4, Yugoslav, h4…', oninput: (e) => { f.q = e.target.value; drawList(); } }));
     drawList();
-    return h('div', h('h3', `${course.lines.length} variations`), search, filters, listBox);
+    wrap.append(h('h3', `All ${course.lines.length} variations`), search, filters, listBox);
+    return wrap;
   }
 
   function deepGuide() {
@@ -141,8 +162,8 @@ export function openingCourse(root, ctx, course, back) {
     const learnerSide = course.side;
     const lineMoves = mode === 'drill' ? null : lineNodes(tree, course.lines[lineIdx]);
     const chapterQueue = opts.chapter || null; // learn a whole chapter, variation after variation
-    // DRILL covers EVERY variation: a queue of all lines, weakest first, each drilled once per round
-    const queue = mode === 'drill' ? (opts.only || course.lines.map((_, i) => i)).slice().sort((a, b) => { const A = lineStats(course.id, a), B = lineStats(course.id, b); return (A.ok - B.ok) || ((A.last || 0) - (B.last || 0)) || Math.random() - 0.5; }) : [];
+    // DRILL covers EVERY variation: weakest first, and among equals the most important first; each once per round
+    const queue = mode === 'drill' ? (opts.only || plan.sequence).slice().sort((a, b) => (lineStats(course.id, a).ok - lineStats(course.id, b).ok) || (plan.rank(a) - plan.rank(b))) : [];
     let qi = 0; const roundResults = [];
     const board = new Board(h('div'), { orientation: learnerSide, coords: settings.coords, legalDots: settings.legalDots, animate: settings.animations, autoQueen: true, interactive: mode !== 'watch',
       canSelect: (sq) => !locked && chess.get(sq) && chess.get(sq).color === chess.turn(),
@@ -374,7 +395,7 @@ export function openingCourse(root, ctx, course, back) {
       userMove({ from: m.from, to: m.to, promotion: m.promotion });
     }
     /** The next variation after this one (inside the chapter being learned, else the whole course). */
-    function nextInSet() { const set = chapterQueue || course.lines.map((_, i) => i); const k = set.indexOf(lineIdx); return k >= 0 && k + 1 < set.length ? set[k + 1] : (!chapterQueue && lineIdx + 1 < course.lines.length ? lineIdx + 1 : null); }
+    function nextInSet() { const set = chapterQueue || plan.sequence; const k = set.indexOf(lineIdx); return k >= 0 && k + 1 < set.length ? set[k + 1] : null; }
     /** Carry the position on into a coached middlegame against Stockfish. */
     function playItOut() {
       const out = outcomeOf(course.lines[lineIdx].plan);
@@ -427,7 +448,7 @@ export function openingCourse(root, ctx, course, back) {
         }
       } else {
         choices.replaceChildren(h('div.row', h('button.btn.primary', { onclick: () => restart() }, icon('repeat', 16), 'Again'),
-          playOutBtn(), lineIdx < course.lines.length - 1 ? h('button.btn', { onclick: () => { st.li = lineIdx + 1; start('practice'); } }, 'Practice next variation') : null,
+          playOutBtn(), nextInSet() != null ? h('button.btn', { onclick: () => { st.li = nextInSet(); start('practice'); } }, 'Practice next variation') : null,
           h('button.btn', { onclick: () => start('drill') }, icon('zap', 16), 'Drill every variation')));
       }
       stat.textContent = `Mistakes: ${mistakes}`;
@@ -438,6 +459,7 @@ export function openingCourse(root, ctx, course, back) {
 
   draw();
   root.replaceChildren(head, body);
-  if (ctx.query.start) { st.li = +ctx.query.line || 0; if (ctx.query.start === 'quiz') start('explore', { quiz: true }); else start(ctx.query.start); }
+  st.li = plan.main;
+  if (ctx.query.start) { st.li = ctx.query.line != null ? +ctx.query.line : plan.main; if (ctx.query.start === 'quiz') start('explore', { quiz: true }); else start(ctx.query.start); }
   return () => teardown();
 }

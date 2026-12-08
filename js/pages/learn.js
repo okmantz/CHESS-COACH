@@ -16,10 +16,12 @@ import { gym } from '../learn/gym.js';
 import { guidedLesson, lessonDone } from '../learn/guided.js';
 import { lessonPlayer } from '../learn/lesson.js';
 import { sansText } from '../pvutil.js';
+import { mastersHub, masterPage } from '../learn/masters.js';
+import { MASTERS, masterById as grandmasterById } from '../data/masters.js';
 import '../lessons.js';
 
 const SECTIONS = [
-  ['basics', 'Basics', '🎓'], ['tactics', 'Tactics', '⚔️'], ['strategy', 'Strategy', '🧠'], ['openings', 'Openings', '📖'],
+  ['basics', 'Basics', '🎓'], ['tactics', 'Tactics', '⚔️'], ['strategy', 'Strategy', '🧠'], ['openings', 'Openings', '📖'], ['masters', 'Grandmasters', '👑'],
   ['middlegames', 'Middlegames', '🧭'], ['endgames', 'Endgames', '🏁'], ['glossary', 'Glossary', '📚'],
 ];
 
@@ -48,6 +50,10 @@ export default async function learnPage(view, ctx) {
     const l = id && strategyById(id);
     if (l) { const ordered = STRATEGY_PARTS.flatMap((_, p) => STRATEGY.filter((t) => t.part === p)); const k = ordered.indexOf(l); const nx = ordered[k + 1]; teardown = lessonPlayer(root, ctx, { track: 'strategy', lesson: l, back: toHub('strategy'), backLabel: 'Strategy', nextLesson: nx ? { name: nx.name, href: `#/learn/strategy/${nx.id}` } : null }); return () => teardown(); }
     root.append(learnNav('strategy'), strategyList()); return;
+  }
+  if (track === 'masters') {
+    if (id && grandmasterById(id)) { teardown = masterPage(root, ctx, id, toHub('masters')); return () => teardown(); }
+    root.append(learnNav('masters'), mastersHub(crumb, searchInput)); return;
   }
   if (track === 'glossary') { root.append(learnNav('glossary'), glossaryPage()); return; }
   if (track === 'openings') {
@@ -94,6 +100,7 @@ export default async function learnPage(view, ctx) {
       ...mk(TACTICS, 'tactics', 'Tactics', (l) => `#/learn/tactics/${l.id}`),
       ...mk(STRATEGY, 'strategy', 'Strategy', (l) => `#/learn/strategy/${l.id}`),
       ...OPENINGS.map((c) => ({ label: `Opening · ${c.side === 'w' ? 'White' : 'Black'}`, name: c.name, sub: c.tagline, icon: c.icon, href: `#/learn/openings/${c.id}`, hay: `${c.name} ${c.tagline} ${c.level} ${c.lines.map((x) => x.name).join(' ')} opening`.toLowerCase() })),
+      ...MASTERS.map((x) => ({ label: 'Grandmaster', name: `Play like ${x.name}`, sub: x.tag, icon: '👑', href: `#/learn/masters/${x.id}`, hay: `${x.name} ${x.tag} ${x.style} grandmaster play like`.toLowerCase() })),
       ...mk(MIDDLEGAMES, 'middlegames', 'Middlegame', (l) => `#/learn/middlegames/${l.id}`),
       ...mk(ENDGAMES, 'endgames', 'Endgame', (l) => `#/learn/endgames/${l.id}`),
       ...GLOSSARY.map((g) => ({ label: 'Glossary', name: g.term, sub: g.def, icon: '📚', href: `#/learn/glossary?q=${encodeURIComponent(g.term)}`, hay: `${g.term} ${g.def}`.toLowerCase() })),
@@ -138,6 +145,7 @@ export default async function learnPage(view, ctx) {
       pathCard(),
       h('h3.mt', 'Courses'),
       h('div.tile-grid',
+        tile('👑', 'Grandmasters', 'Play like Tal, Alekhine, Kasparov and more: their rules and setups.', null, '#/learn/masters', `${MASTERS.length} players`),
         tile('⚔️', 'Tactics', 'Forks, pins, skewers, mating patterns and more.', tc, '#/learn/tactics', `${TACTICS.length} lessons`),
         tile('🧠', 'Strategy', 'Plans, pawns, files, outposts, king safety.', st, '#/learn/strategy', `${STRATEGY.length} lessons`),
         tile('📖', 'Openings', 'Every main variation, for White and Black.', op, '#/learn/openings', `${OPENINGS.length} openings`),

@@ -10,6 +10,10 @@ import { PUZZLES } from '../data/puzzles.js';
 import { trackPlan } from '../plan.js';
 import { play as sfx, playForMove } from '../sound.js';
 import { statBox, emptyState } from '../components.js';
+import { explainPanel, whyNotPanel } from '../explainui.js';
+import { continuePlay } from '../learn/continueplay.js';
+import { eyeTrainer } from '../learn/eye.js';
+import { dailyState, markDaily, PUZZLE_GOAL } from '../daily.js';
 
 const THEMES = [
   ['fork', 'Forks', 'One piece attacks two or more at once.'],
@@ -36,6 +40,7 @@ export default async function trainPage(view, ctx) {
   if (mode === 'hub') hub();
   else if (mode === 'puzzles') teardown = puzzleRunner(root, ctx, { theme: ctx.query.theme || null, count: +ctx.query.n || 0 }, hub);
   else if (mode === 'rush') teardown = rushRunner(root, ctx, hub);
+  else if (mode === 'eye') teardown = eyeTrainer(root, ctx, () => ctx.navigate('#/train'));
   else if (mode === 'mistakes') teardown = mistakeRunner(root, ctx, { tag: ctx.query.tag || null }, hub);
   else hub();
   return () => teardown();
@@ -46,16 +51,37 @@ function hubView(ctx) {
   const due = s.mistakes.filter((m) => (m.due || 0) <= Date.now());
   const counts = {}; for (const p of withId) for (const t of p.t) counts[t] = (counts[t] || 0) + 1;
   const stat = (t) => { const x = s.puzzles.themes[t]; return x && x.attempts ? Math.round((100 * x.solved) / x.attempts) + '%' : '—'; };
+  const day = dailyState();
+  const steps = [
+    { done: day.eye, title: 'Warm up your eye', sub: 'Checks, captures, threats, activate: 5 positions or one coached game.', href: '#/train/eye' },
+    { done: day.puzzle >= PUZZLE_GOAL, title: `Solve ${PUZZLE_GOAL} puzzles`, sub: `${Math.min(day.puzzle, PUZZLE_GOAL)} of ${PUZZLE_GOAL} done. After each one the coach explains why, and you can play it out.`, href: `#/train/puzzles?n=${PUZZLE_GOAL}` },
+    due.length
+      ? { done: day.mistake, title: 'Fix one of your own mistakes', sub: `${due.length} from your games ${due.length === 1 ? 'is' : 'are'} due.`, href: '#/train/mistakes' }
+      : { done: day.mistake, title: 'Play and review a game', sub: 'Your mistakes turn into training positions here.', href: '#/coach-play' },
+  ];
+  const nextAt = steps.findIndex((x) => !x.done);
+  const card = (href, ic, title, sub) => h('a.card.click', { href }, h('div.row.nowrapr', h('div.course-icon', ic), h('div.grow', h('b', title), h('div.small.muted', sub)), icon('right', 16)));
   return h('div',
-    pageHead('Train', { eyebrow: 'Practice', sub: 'Sharpen your tactics with puzzles that adapt to you.' }),
-    h('div.card.mb.grid.g4', statBox(s.puzzles.rating, 'Puzzle rating'), statBox(s.puzzles.solved, 'Solved'), statBox(s.puzzles.attempts ? Math.round((100 * s.puzzles.solved) / s.puzzles.attempts) + '%' : '—', 'Success rate'), statBox(s.puzzles.bestStreak, 'Best streak')),
+    pageHead('Train', { eyebrow: 'Practice', sub: 'Do the three steps in order. About 15 minutes.' }),
+    h('div.card.mb.today',
+      h('div.row.between', h('b', "Today's session"), h('span.tag', { class: nextAt < 0 ? 'good' : 'accent' }, nextAt < 0 ? 'Complete' : `Step ${nextAt + 1} of 3`)),
+      h('div.today-list', steps.map((x, i) => h('a.today-step', { href: x.href, class: x.done ? 'done' : i === nextAt ? 'next' : '' },
+        h('span.today-num', x.done ? icon('check', 16) : String(i + 1)),
+        h('div.grow', h('b', x.title), h('div.small.muted', x.sub)),
+        i === nextAt ? h('span.btn.primary.small', 'Start') : icon('right', 16))))),
+    h('h3', 'Practise one skill'),
     h('div.grid.g2.mb',
-      h('a.card.click', { href: '#/train/mistakes', style: due.length ? { borderColor: 'var(--accent)' } : {} }, h('div.row.nowrapr', h('div.course-icon', icon('target', 22)), h('div.grow', h('b', 'Your own mistakes'), h('div.small.muted', s.mistakes.length ? `${due.length} due for review · ${s.mistakes.length} saved from your games` : 'Mistakes from your analyzed games show up here')), icon('right', 16))),
-      h('a.card.click', { href: '#/train/rush' }, h('div.row.nowrapr', h('div.course-icon', icon('zap', 22)), h('div.grow', h('b', 'Puzzle Rush'), h('div.small.muted', `3 minutes, 3 strikes · best ${s.puzzles.rush.best}`)), icon('right', 16))),
-      h('a.card.click', { href: '#/train/puzzles' }, h('div.row.nowrapr', h('div.course-icon', icon('sparkle', 22)), h('div.grow', h('b', 'Adaptive puzzles'), h('div.small.muted', 'Difficulty follows your results')), icon('right', 16)))),
-    h('h3', 'Practice by theme'),
-    h('div.grid.g3', THEMES.map(([id, name, sub]) => h('a.card.click', { href: `#/train/puzzles?theme=${id}` }, h('div.row.between', h('b', name), h('span.tag', stat(id))), h('div.small.muted', sub), h('div.xs.faint.mt', `${counts[id] || 0} puzzles`)))),
-    h('div.grid.g2.mt', h('a.card.click', { href: '#/learn/openings' }, h('b', 'Opening trainer'), h('div.small.muted', 'Learn lines, drill them, build a repertoire →')), h('a.card.click', { href: '#/learn/endgames' }, h('b', 'Endgame trainer'), h('div.small.muted', 'Pawn endings, rooks, mating patterns →'))));
+      card('#/train/eye', icon('eye', 22), 'Eye trainer (CCTA)', 'Learn to see checks, captures and threats'),
+      card('#/train/puzzles', icon('sparkle', 22), 'Adaptive puzzles', 'Difficulty follows your results'),
+      card('#/train/mistakes', icon('target', 22), 'Your own mistakes', s.mistakes.length ? `${due.length} due · ${s.mistakes.length} saved` : 'Analyze a game to fill this'),
+      card('#/train/rush', icon('zap', 22), 'Puzzle Rush', `3 minutes, 3 strikes · best ${s.puzzles.rush.best}`),
+      card('#/learn/masters', icon('award', 22), 'Play like a grandmaster', 'Their rules, their setups, their best games'),
+      card('#/learn/openings', icon('book', 22), 'Openings', 'Main line first, then the branches'),
+      card('#/learn/endgames', icon('flag', 22), 'Endgames', 'Mating patterns, pawn and rook endings')),
+    h('details.card.mb', h('summary', h('b', 'Pick a tactic to practise')),
+      h('div.grid.g3.mt', THEMES.map(([id, name, sub]) => h('a.card.click', { href: `#/train/puzzles?theme=${id}` }, h('div.row.between', h('b', name), h('span.tag', stat(id))), h('div.small.muted', sub), h('div.xs.faint.mt', `${counts[id] || 0} puzzles`))))),
+    h('details.card', h('summary', h('b', 'My puzzle stats')),
+      h('div.grid.g4.mt', statBox(s.puzzles.rating, 'Puzzle rating'), statBox(s.puzzles.solved, 'Solved'), statBox(s.puzzles.attempts ? Math.round((100 * s.puzzles.solved) / s.puzzles.attempts) + '%' : '—', 'Success rate'), statBox(s.puzzles.bestStreak, 'Best streak'))));
 }
 
 /* shared puzzle board UI ------------------------------------------------ */
@@ -132,11 +158,32 @@ function puzzleRunner(root, ctx, cfg, back) {
   const btnNext = h('button.btn.primary.hidden', { onclick: () => next() }, 'Next puzzle', icon('right', 16));
   const prog = h('span.tag.accent');
   const theme = cfg.theme;
+  const after = h('div');            // explanation + keep-playing live here once the puzzle is over
+  const btnPlay = h('button.btn.hidden', { onclick: () => keepPlaying() }, icon('play', 16), 'Keep playing');
+  const steps = h('ol.how-steps', h('li', h('b', 'Scan'), ' checks, captures, threats'), h('li', h('b', 'Move'), ' on the board'), h('li', h('b', 'Understand'), ' why, then play on'));
+  let explain = null, stopPlay = null, endState = null;
+  const clearAfter = () => { if (explain) { explain.cancel(); explain = null; } if (stopPlay) { stopPlay(); stopPlay = null; } after.replaceChildren(); btnPlay.classList.add('hidden'); };
+  /** Once solved (or revealed): say why, and offer to carry the game on from the final position. */
+  function review(p) {
+    const c = new Chess(p.f); let last = null;
+    for (const u of p.m) { try { last = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch (e) { break; } }
+    endState = { fen: ui.state.chess.fen(), solved: c.fen(), last, side: new Chess(p.f).turn() };
+    explain = explainPanel({ ctx, board: ui.board, fen: p.f, known: p.m });
+    after.replaceChildren(h('div.card', explain.el));
+    if (!c.isGameOver()) btnPlay.classList.remove('hidden');
+  }
+  function keepPlaying() {
+    if (!endState) return;
+    if (explain) { explain.restore(); explain.cancel(); explain = null; }
+    after.replaceChildren(); btnPlay.classList.add('hidden');
+    ui.board.clearOverlays();
+    stopPlay = continuePlay({ ctx, board: ui.board, fen: endState.solved, side: endState.side, host: after });
+  }
   root.replaceChildren(
     h('div.row.between', h('button.back', { onclick: back }, icon('left', 16), 'Train'), prog),
     h('div.game-layout',
       h('div.board-col', h('div.board-box', ui.board.el)),
-      h('div.side-col', h('div.card', title, meta, h('div', { style: { height: '10px' } }), status, info), h('div.row', btnHint, btnSol, btnNext))));
+      h('div.side-col', h('div.card', title, meta, steps, status, info), h('div.row', btnHint, btnSol, btnPlay, btnNext), after)));
 
   ui.on(async (clean) => {
     if (!alive) return;
@@ -150,9 +197,13 @@ function puzzleRunner(root, ctx, cfg, back) {
     const r = store.get().puzzles.rating;
     info.replaceChildren(h('div.small.muted.mt', `Puzzle rating ${r}`));
     refreshProg();
+    markDaily('puzzle');
+    review(p);
   }, () => {}, (mv) => {
     failedFlag = true;
     status.className = 'pz-status bad'; status.replaceChildren(icon('x', 18), `${mv.san} isn't it — try again`);
+    const at = ui.state.chess.fen(), want = current.m[ui.state.idx], tried = mv.from + mv.to + (mv.promotion || '');
+    info.replaceChildren(h('button.play-chip.mt-s', { onclick: () => info.replaceChildren(whyNotPanel({ ctx, fen: at, uci: tried, bestUci: want })) }, icon('eye', 14), `Why not ${mv.san}?`));
     if (!current._failed) { current._failed = true; store.recordPuzzle(current.t, false, current.id, current.r); ctx.refreshChrome(); }
   });
 
@@ -162,8 +213,11 @@ function puzzleRunner(root, ctx, cfg, back) {
     const sol = ui.solution(); ui.reveal();
     status.className = 'pz-status bad'; status.replaceChildren(icon('eye', 18), `Solution: ${sol.join(' ')}`);
     btnNext.classList.remove('hidden'); btnHint.disabled = btnSol.disabled = true; done++; refreshProg();
+    info.replaceChildren();
+    review(current);
   }
   function next() {
+    clearAfter();
     if (cfg.count && done >= cfg.count) { finishSet(); return; }
     const p = pickPuzzle(theme, used, 0);
     if (!p) { root.replaceChildren(h('div.card', emptyState('target', 'You have seen every puzzle in this set', 'Try another theme — more puzzles are added over time.', h('button.btn.primary', { onclick: back }, 'Back')))); return; }
@@ -180,7 +234,7 @@ function puzzleRunner(root, ctx, cfg, back) {
   }
   const teardownAndRestart = () => { alive = false; ctx.navigate(`#/train/puzzles?${theme ? 'theme=' + theme + '&' : ''}n=${cfg.count || 5}`); location.reload(); };
   next();
-  return () => { alive = false; ui.board.destroy(); };
+  return () => { alive = false; clearAfter(); ui.board.destroy(); };
 }
 
 /* rush ------------------------------------------------------------------ */
@@ -192,7 +246,8 @@ function rushRunner(root, ctx, back) {
   const scoreEl = h('div.big-num', '0');
   const strikeEl = h('div.row.tight');
   const status = h('div.pz-status', icon('zap', 18), 'Solve as many as you can. Three strikes and you are out.');
-  const startBtn = h('button.btn.primary.big.block', { onclick: () => start() }, icon('play', 18), 'Start');
+  const startBtn = h('button.btn.primary.big.block', { onclick: () => (ended ? (ctx.navigate('#/train/rush'), location.reload()) : start()) }, icon('play', 18), 'Start');
+  let ended = false;
   const drawStrikes = () => strikeEl.replaceChildren(...[0, 1, 2].map((i) => h('span', { style: { fontSize: '22px', opacity: i < strikes ? 1 : 0.25 } }, '✖️')));
   drawStrikes();
   root.replaceChildren(h('div.row.between', h('button.back', { onclick: back }, icon('left', 16), 'Train'), h('span.tag', `Best ${store.get().puzzles.rush.best}`)),
@@ -227,7 +282,7 @@ function rushRunner(root, ctx, back) {
     store.logActivity('puzzles', 0);
     const best = store.get().puzzles.rush.best;
     status.className = 'pz-status'; status.replaceChildren(icon('award', 18), `${why}. You solved ${score}${score >= best && score > 0 ? ' — a new best!' : ''}`);
-    startBtn.textContent = 'Play again'; startBtn.classList.remove('hidden'); startBtn.onclick = () => { ctx.navigate('#/train/rush'); location.reload(); };
+    ended = true; startBtn.textContent = 'Play again'; startBtn.classList.remove('hidden');
   }
   return () => { alive = false; clearInterval(timer); ui.board.destroy(); };
 }
@@ -244,8 +299,24 @@ function mistakeRunner(root, ctx, cfg, back) {
   const btnHint = h('button.btn', { onclick: () => { tries = Math.max(tries, 1); ui.showHint(); } }, icon('bulb', 16), 'Hint');
   const btnSol = h('button.btn', { onclick: () => reveal() }, icon('eye', 16), 'Show answer');
   const btnNext = h('button.btn.primary.hidden', { onclick: () => next() }, 'Next', icon('right', 16));
+  const after = h('div');
+  const btnPlay = h('button.btn.hidden', { onclick: () => keepPlaying() }, icon('play', 16), 'Keep playing');
+  let explainer = null, stopPlay = null, endFen = null;
+  const clearAfter = () => { if (explainer) { explainer.cancel(); explainer = null; } if (stopPlay) { stopPlay(); stopPlay = null; } after.replaceChildren(); btnPlay.classList.add('hidden'); };
+  function review(fenAfter) {
+    clearAfter();
+    endFen = fenAfter;
+    explainer = explainPanel({ ctx, board: ui.board, fen: current.fen, known: [current.best] });
+    after.replaceChildren(h('div.card', explainer.el));
+    btnPlay.classList.remove('hidden');
+  }
+  function keepPlaying() {
+    if (explainer) { explainer.restore(); explainer.cancel(); explainer = null; }
+    after.replaceChildren(); btnPlay.classList.add('hidden'); ui.board.clearOverlays();
+    stopPlay = continuePlay({ ctx, board: ui.board, fen: endFen, side: current.color, host: after });
+  }
   root.replaceChildren(h('div.row.between', h('button.back', { onclick: back }, icon('left', 16), 'Train'), h('span.tag.accent', cfg.tag && TAGS[cfg.tag] ? TAGS[cfg.tag].label : 'All mistakes')),
-    h('div.game-layout', h('div.board-col', h('div.board-box', ui.board.el)), h('div.side-col', h('div.card', title, h('div.small.muted', { id: 'mm' }), h('div', { style: { height: '10px' } }), status, info), h('div.row', btnHint, btnSol, btnNext))));
+    h('div.game-layout', h('div.board-col', h('div.board-box', ui.board.el)), h('div.side-col', h('div.card', title, h('div.small.muted', { id: 'mm' }), h('div', { style: { height: '10px' } }), status, info), h('div.row', btnHint, btnSol, btnPlay, btnNext), after)));
 
   const grade = (ok) => store.update((s) => { const m = s.mistakes.find((x) => x.id === current.id); if (!m) return; m.seen++; if (ok) { m.solved++; m.box = Math.min(5, m.box + 1); } else m.box = 0; m.due = Date.now() + (ok ? BOXES[m.box] * 86400000 : 10 * 60000); });
   const explain = () => {
@@ -278,7 +349,8 @@ function mistakeRunner(root, ctx, cfg, back) {
       ui.board.setPosition(ui.state.chess.fen(), { lastMove: { from: mm.from, to: mm.to }, animate: false });
       status.className = 'pz-status good'; status.replaceChildren(icon('check', 18), r.exact ? 'Yes — that is the move.' : `${mm.san} works too. The engine's pick was ${current.bestSan}.`);
       if (!solvedOnce) { grade(tries === 0); trackPlan({ kind: 'mistakes', tag: current.tag }); store.logActivity('puzzles', 0); }
-      solvedOnce = true; explain(); btnNext.classList.remove('hidden'); btnHint.disabled = btnSol.disabled = true; sfx('win'); return true;
+      solvedOnce = true; explain(); btnNext.classList.remove('hidden'); btnHint.disabled = btnSol.disabled = true; sfx('win');
+      markDaily('mistake'); review(ui.state.chess.fen()); return true;
     }
     tries++; ui.state.locked = false; ui.board.shake(); sfx('bad');
     ui.board.setPosition(current.fen, { animate: false });
@@ -289,8 +361,11 @@ function mistakeRunner(root, ctx, cfg, back) {
     if (!solvedOnce) { grade(false); solvedOnce = true; }
     ui.reveal(); explain(); status.className = 'pz-status bad'; status.replaceChildren(icon('eye', 18), `Answer: ${current.bestSan}`);
     btnNext.classList.remove('hidden'); btnHint.disabled = btnSol.disabled = true;
+    const c = new Chess(current.fen); c.move({ from: current.best.slice(0, 2), to: current.best.slice(2, 4), promotion: current.best[4] });
+    review(c.fen());
   }
   function next() {
+    clearAfter();
     const q = queue();
     if (!q.length) { const left = all(); root.replaceChildren(h('div.card', emptyState('check', left.length ? 'All caught up!' : 'No mistakes saved yet', left.length ? 'Nothing is due right now. The coach will bring these back at spaced intervals so they stick.' : 'Play a game, then analyze it — the mistakes the coach finds will become training positions here.', h('div.row', { style: { justifyContent: 'center' } }, h('a.btn.primary', { href: left.length ? '#/train' : '#/analyze' }, left.length ? 'Back to training' : 'Analyze a game'))))); return; }
     current = q[0]; solvedOnce = false; tries = 0;
@@ -302,5 +377,5 @@ function mistakeRunner(root, ctx, cfg, back) {
     info.replaceChildren(); btnNext.classList.add('hidden'); btnHint.disabled = btnSol.disabled = false;
   }
   next();
-  return () => { alive = false; ui.board.destroy(); };
+  return () => { alive = false; clearAfter(); ui.board.destroy(); };
 }

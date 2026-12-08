@@ -22,6 +22,8 @@ import { moveInsight, narrateInsight } from '../insight.js';
 import { trackPlan } from '../plan.js';
 import { playChip, revealBelow, isPhone } from '../playout.js';
 import { countAttack } from '../attackcount.js';
+import { explainPanel } from '../explainui.js';
+import { continuePlay } from './continueplay.js';
 
 const COLORS = { g: '#5fc88f', r: '#ef6b6b', b: '#62b8ff', y: '#f2b84b' };
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -110,6 +112,24 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
     legalTargets: (sq) => legalTargetsFor(chess, sq),
     onMove: (m) => onUserMove(m),
   });
+  let explainer = null, stopPlay = null;
+  const after = h('div.lesson-after');
+  const clearAfter = () => { if (explainer) { explainer.cancel(); explainer = null; } if (stopPlay) { stopPlay(); stopPlay = null; } after.replaceChildren(); };
+  /** After a solved move step: why it is best, or carry the game on from the final position. */
+  function offerAfter(st) {
+    if (st.t !== 'move' || !st.fen) return;
+    const first = (st.line && st.line[0]) || (st.answer && st.answer[0]);
+    let known = null;
+    try {
+      const c = new Chess(st.fen); known = [];
+      for (const s of (st.line || [first])) { const m = c.move(/^[a-h][1-8][a-h][1-8]/.test(s) ? { from: s.slice(0, 2), to: s.slice(2, 4), promotion: s[4] } : s); known.push(uciOf(m)); }
+    } catch (e) { known = null; }
+    const endFen = chess.fen(), side = new Chess(st.fen).turn();
+    const why = h('button.btn.small', { onclick: () => { clearAfter(); after.append(row); explainer = explainPanel({ ctx, board, fen: st.fen, known: known && known.length ? known : null }); after.append(h('div.card', explainer.el)); } }, icon('eye', 15), 'Why is that best?');
+    const play = h('button.btn.small', { onclick: () => { if (explainer) explainer.restore(); clearAfter(); stopPlay = continuePlay({ ctx, board, fen: endFen, side, host: after }); } }, icon('play', 15), 'Keep playing');
+    const row = h('div.row.tight.mt-s', why, chess.isGameOver() ? null : play);
+    after.replaceChildren(row);
+  }
   const later = (fn, ms) => { const t = setTimeout(() => { if (alive) fn(); }, ms); timers.push(t); return t; };
   const clearTimers = () => { timers.forEach(clearTimeout); timers = []; };
 
@@ -135,7 +155,7 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
   root.replaceChildren(
     h('div.row.between.learn-top', h('button.back', { onclick: () => { alive = false; back(); } }, icon('left', 16), backLabel)),
     h('div.game-layout.learn-layout', h('div.board-col', h('div.board-box', board.el), dots),
-      h('div.side-col', intro, h('div.card.lesson-card', titleEl, coachBox, taskBox, feedback, tools), h('div.learn-actions', btnBack, btnNext))));
+      h('div.side-col', intro, h('div.card.lesson-card', titleEl, coachBox, taskBox, feedback, after, tools), h('div.learn-actions', btnBack, btnNext))));
 
   function updateChrome() {
     stepTag.textContent = `${Math.min(idx + 1, steps.length)} / ${steps.length}`;
@@ -164,7 +184,7 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
   function go(i) {
     if (i < 0) return;
     if (i >= steps.length) return finish();
-    clearTimers(); stepToken++;
+    clearTimers(); clearAfter(); stepToken++;
     idx = i; wrongCount = 0; assisted = false; linePos = 0; picked = new Set();
     board.setSquareMode(null); board.setInteractive(false);
     feedback.replaceChildren(); taskBox.replaceChildren(); coachBox.replaceChildren(); tools.replaceChildren();
@@ -200,6 +220,7 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
   function complete(extra) {
     solved.add(idx); sfx('good'); updateChrome();
     if (extra) say(extra, 'good');
+    offerAfter(steps[idx]);
   }
 
   function runSay(st) {
@@ -421,6 +442,7 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
 
   /* ---------------- finish ---------------- */
   function finish() {
+    clearAfter();
     clearTimers(); board.setInteractive(false); board.setSquareMode(null);
     const first = !saved.done;
     mark(track, lesson.id, (l) => ({ done: true, n: (l.n || 0) + 1, step: steps.length }));
@@ -445,5 +467,5 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
   for (let i = 0; i < resumeAt; i++) solved.add(i);
   go(resumeAt);
   if (resumeAt > 0) toast(`Picked up at step ${resumeAt + 1} — tap the first dot to start over`, '', 3200);
-  return () => { alive = false; clearTimers(); document.body.classList.remove('in-learn'); board.destroy(); };
+  return () => { alive = false; clearTimers(); clearAfter(); document.body.classList.remove('in-learn'); board.destroy(); };
 }

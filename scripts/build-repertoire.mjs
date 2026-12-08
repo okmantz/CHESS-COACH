@@ -139,7 +139,8 @@ async function buildCourse(course, cfg) {
       const best = an.lines[0] ? an.lines[0].score : 0;
       const loss = ln ? best - ln.score : null;
       const inPremise = kid.ply <= P;   // the premise DEFINES the course: never replace it, only record how it evaluates
-      const bad = !inPremise && an.lines.length && (loss == null ? true : loss > (tight ? (best >= 250 ? 40 : 35) : (best >= 250 ? 60 : 70)));
+      const kept = (cfg.keep || []).includes(kid.san);   // identity moves of the opening are never swapped out
+      const bad = !inPremise && !kept && an.lines.length && (loss == null ? true : loss > (tight ? (best >= 250 ? 40 : 35) : (best >= 250 ? 60 : 70)));
       if (bad) {
         log.learnerFixed.push(`ply ${kid.ply} ${kid.san} -> ${sanOfUci(fen, pickLearner(an, ch, kid.ply).uci)} (${loss == null ? 'not in top 6' : loss + 'cp worse'})`);
         const r = pickLearner(an, ch, kid.ply); const m = moveFromUci(ch, r.uci);

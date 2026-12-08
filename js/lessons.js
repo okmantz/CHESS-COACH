@@ -7,6 +7,8 @@ import { MASTERCLASS } from './data/masterclass.js';
 import { FASTTRACK } from './data/fasttrack.js';
 import { BASICS } from './data/basics.js';
 import { TACTICS, STRATEGY } from './data/tactics.js';
+import { MASTERS } from './data/masters.js';
+for (const m of MASTERS) LESSON_TITLES['masters:' + m.id] = `Play like ${m.name}`;
 for (const c of OPENINGS) LESSON_TITLES['openings:' + c.id] = c.name;
 for (const e of ENDGAMES) LESSON_TITLES['endgames:' + e.id] = e.name;
 for (const m of MIDDLEGAMES) LESSON_TITLES['middlegames:' + m.id] = m.name;

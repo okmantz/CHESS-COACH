@@ -43,6 +43,14 @@ On phones the Learn section has a section switcher, search across every lesson/o
 
 Basics, Tactics, **Strategy** (the "why" behind moves, `js/data/strategy.js`), Openings, Middlegames, Endgames and a **Glossary** (`js/data/glossary.js`). `tests/ladder.test.mjs` fails if the road points to a lesson that does not exist.
 
+## Coaching and practice
+
+- **Why that move?** After a puzzle, one of your own mistakes or a lesson answer, the coach explains the idea, walks the line, shows the tempting moves that are worse (with the reply that punishes them) and how to meet other defences. Tap any move to see it on the board.
+- **Keep playing** the position out after solving it, with every move checked.
+- **Eye trainer (CCTA)** — Checks, Captures, Threats, Activate: as a position drill or during a game (`Train > Eye trainer`).
+- **Play like a grandmaster** — 30 players with setups, rules, a "guess the move" game and rule-checked play (`Learn > Grandmasters`). The rules are teaching summaries, not quotations.
+- **Openings in study order** — main line, key variations, then sub-lines. The ranking is curated in `js/data/openingorder.js`; edit it to change what is taught first.
+
 ## Deploy on GitHub Pages (2 minutes)
 
 1. Create a new GitHub repo and push these files to `main`.

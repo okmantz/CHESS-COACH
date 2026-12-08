@@ -1,0 +1,58 @@
+/* Move explanations, keep-playing, the eye trainer, today's session, opening levels and grandmaster pages. */
+.explain h4 { margin: 14px 0 6px; font-size: .95rem; }
+.explain .ex-sec:first-of-type h4 { margin-top: 0; }
+.ex-lead { margin: 0 0 6px; font-weight: 600; }
+.ex-points { margin: 6px 0; padding-left: 18px; font-size: .88rem; }
+.ex-points li { margin-bottom: 3px; }
+.ex-points li.missed { color: var(--bad, #ef6b6b); font-weight: 600; }
+.ex-line { margin: 8px 0 0; padding-left: 20px; font-size: .86rem; }
+.ex-line li { margin-bottom: 4px; }
+.ex-line li.theirs { color: var(--text-dim, inherit); opacity: .85; }
+.ex-alt { border-left: 3px solid var(--border); padding: 4px 0 6px 10px; margin-bottom: 10px; }
+.ex-back { position: sticky; top: 70px; z-index: 5; margin-bottom: 10px; box-shadow: var(--shadow); }
+@media (max-width: 900px) { .explain .ex-back { position: fixed; top: auto; bottom: calc(var(--nav-h, 64px) + 10px); left: 16px; right: 16px; width: auto; background: var(--accent); color: #0b0e14; } }
+.explain .ex-wait { margin-top: 10px; }
+
+.cp-panel { margin-top: 12px; }
+.cp-panel .row.tight { flex-wrap: wrap; }
+.cp-feed { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.lesson-after { margin-top: 8px; }
+
+.how-steps { display: flex; gap: 6px; list-style: none; padding: 0; margin: 8px 0 10px; counter-reset: s; }
+.how-steps li { flex: 1; counter-increment: s; font-size: .74rem; line-height: 1.25; background: var(--surface-2); border-radius: 10px; padding: 6px 8px; }
+.how-steps li::before { content: counter(s) ". "; font-weight: 800; color: var(--accent); }
+
+.ccta-rail { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+.ccta-pill { display: flex; flex-direction: column; align-items: center; border: 1px solid var(--border-soft); border-radius: 10px; padding: 5px 2px; font-size: .68rem; }
+.ccta-pill b { font-size: 1.05rem; }
+.ccta-pill i { font-style: normal; font-weight: 800; }
+.ccta-pill.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+.ccta-pill.done { background: var(--surface-2); }
+
+.today-list, .level-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.today-step, .level-row { display: flex; align-items: center; gap: 12px; border: 1px solid var(--border-soft); border-radius: 12px; padding: 10px 12px; color: inherit; text-decoration: none; }
+.today-step.next, .level-row.next { border-color: var(--accent); background: var(--surface-2); }
+.today-step.done { opacity: .65; }
+.today-num { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: var(--surface-3); }
+.today-step.done .today-num, .level-row.done .today-num { background: var(--good); color: #08130d; }
+.level-row .grow { min-width: 0; }
+
+.tier { margin-bottom: 14px; }
+.var-row.is-main { border-color: var(--accent); }
+.var-branch { color: var(--accent); font-weight: 700; margin-top: 2px; }
+
+.master-rules { padding-left: 20px; }
+.master-rules li { margin-bottom: 8px; }
+.rule-checks { list-style: none; padding: 0; margin: 6px 0 0; font-size: .84rem; }
+.rule-checks li { margin-bottom: 4px; padding-left: 20px; position: relative; }
+.rule-checks li::before { position: absolute; left: 0; font-weight: 800; }
+.rule-checks li.yes::before { content: "✓"; color: var(--good); }
+.rule-checks li.no::before { content: "✗"; color: var(--bad, #ef6b6b); }
+.setup-row { gap: 12px; padding: 4px 0; flex-wrap: wrap; }
+.attack-count { margin: 8px 0 0; }
+
+@media (max-width: 520px) {
+  .how-steps { flex-direction: column; gap: 4px; }
+  .level-row { flex-wrap: wrap; }
+  .level-row > .row { width: 100%; justify-content: flex-end; }
+}

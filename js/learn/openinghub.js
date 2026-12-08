@@ -9,6 +9,7 @@ import { sansText } from '../pvutil.js';
 import { courseProgress, lineStats } from './opening.js';
 import { recommendOpenings } from '../journey.js';
 import { repertoireMap } from './repertoiremap.js';
+import { studyPlan } from '../openingorder.js';
 
 /** How many plies of the course's first line to play to reach the picture that shows its character. */
 const SETUP_PLY = {
@@ -16,9 +17,9 @@ const SETUP_PLY = {
   'two-knights': 9, dragon: 10, grunfeld: 10, scandinavian: 6,
 };
 
-/** The characteristic position of a course (after the first few moves of its first line). */
+/** The characteristic position of a course (after the first few moves of its main line). */
 export function setupOf(course) {
-  const mv = parseLine(course.lines[0].moves).map((x) => x.san);
+  const mv = parseLine(course.lines[studyPlan(course).main].moves).map((x) => x.san);
   const n = Math.min(mv.length, course.setupPly || SETUP_PLY[course.id] || 8);
   const ch = new Chess(); const played = [];
   let last = null;
@@ -58,7 +59,7 @@ export function openingHub({ crumb, searchInput }) {
         h('div.xs.muted.clamp2', c.tagline),
         compact ? null : h('div.opening-moves', setupOf(c).text),
         h('div.mt-s', progress(p, { height: 5 })),
-        h('div.xs.muted.mt-s', `${c.lines.length} variations · ${Math.round(p * 100)}% learned${started && p < 1 ? ' · in progress' : ''}`),
+        h('div.xs.muted.mt-s', `Main line + ${studyPlan(c).tiers[1].length} key · ${c.lines.length} variations · ${Math.round(p * 100)}% learned${started && p < 1 ? ' · in progress' : ''}`),
         compact ? null : buttons(c)));
   };
 

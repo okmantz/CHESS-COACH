@@ -33,6 +33,8 @@ export function defaults() {
     crowns: {},
     plan: { date: null, items: [], streak: 0, lastCompleted: null },
     activity: {},
+    eye: {},
+    daily: null,
   };
 }
 
@@ -52,6 +54,12 @@ export function load() {
   if (raw) { try { merge(state, JSON.parse(raw)); } catch (e) { console.warn('Could not parse saved data', e); } }
   // one-time migration: board coordinates (a-h, 1-8) are always shown unless the player switches them off again
   if (state.settings.coordsV2 !== true) { state.settings.coords = true; state.settings.coordsV2 = true; }
+  // migration: these four courses were rebuilt (they were teaching the wrong opening), so progress saved against the old
+  // line numbers no longer means anything
+  if (state.settings.repertoireV2 !== true) {
+    for (const id of ['scandinavian', 'kings-gambit', 'evans', 'pirc']) delete state.lessons.openings[id];
+    state.settings.repertoireV2 = true;
+  }
   // migration: emoji avatars (v1) become portrait / emblem avatars
   const av = state.profile && state.profile.avatar;
   if (av && av.kind === 'emoji') {
