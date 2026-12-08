@@ -247,7 +247,7 @@ export function eyeTrainer(root, ctx, back) {
         const mv = chess.move({ from: r.uci.slice(0, 2), to: r.uci.slice(2, 4), promotion: r.uci[4] });
         playForMove(mv, chess.inCheck()); show(mv);
         stat.textContent = `They played ${mv.san}`;
-        say(h('div', h('b', `They play ${mv.san}. `), narrateInsight(moveInsight(before, r.uci), { max: 1 }).join(' ')));
+        say(h('div', h('b', `They play ${mv.san}. `), narrateInsight(moveInsight(before, r.uci), { max: 1, mine: false }).join(' ')));
         turn();
       } catch (er) { stat.textContent = 'The engine is not available.'; }
     }

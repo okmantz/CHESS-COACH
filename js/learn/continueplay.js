@@ -74,7 +74,7 @@ export function continuePlay({ ctx, board, fen, side, host, onExit = null }) {
       const mv = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
       playForMove(mv, chess.inCheck()); show(mv);
       const ins = moveInsight(before, uci);
-      say(h('div', h('b', `They play ${mv.san}. `), narrateInsight(ins, { max: 1 }).join(' ')));
+      say(h('div', h('b', `They play ${mv.san}. `), narrateInsight(ins, { max: 1, mine: false }).join(' ')));
       turn();
     } catch (e) { stat.textContent = 'The engine is not available.'; }
   }

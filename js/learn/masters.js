@@ -135,7 +135,7 @@ export function masterPage(root, ctx, id, back) {
       const mv = chess.move(moves[ply++]); show(mv);
       total += 1; points += how === 'first' ? 1 : how === 'second' ? 0.5 : 0;
       const ins = moveInsight(before, uciOf(mv));
-      say(h('div', h('b', `${how ? 'Yes: ' : 'The game went '}${mv.san}. `), narrateInsight(ins, { max: 2 }).join(' '), ruleList(checkMove(before, uciOf(mv), m.rules.map((r) => r.check)))), how ? 'good' : '');
+      say(h('div', h('b', `${how ? 'Yes: ' : 'The game went '}${mv.san}. `), narrateInsight(ins, { max: 2, mine: false }).join(' '), ruleList(checkMove(before, uciOf(mv), m.rules.map((r) => r.check)))), how ? 'good' : '');
       if (m.rules.some((r) => r.check === 'attackers')) {
         const a = countAttack(chess.fen(), side === 'w' ? 'b' : 'w');
         meter.replaceChildren(a ? h('div.attack-count', h('span.tag', { class: a.verdict === 'attack' ? 'good' : a.verdict === 'even' ? 'warn' : '' }, `Around their king: ${a.attackers.length} attackers, ${a.defenders.length} defenders`)) : null);
