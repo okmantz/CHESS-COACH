@@ -1,5 +1,6 @@
 import { offlineStatus } from '../offline.js';
 import * as store from '../store.js';
+import { countsAsGame } from '../gamelog.js';
 import { h, icon, toast, avatar, confirmDialog, download, pickFile, readFile, pageHead } from '../ui.js';
 import { rankOf } from '../rating.js';
 import { Board } from '../board.js';
@@ -17,7 +18,8 @@ export default async function profilePage(view, ctx) {
     const set = (fn) => { store.update(fn); store.flush(); draw(); };
     const toggle = (key, title, sub) => h('div.setting', h('div', h('div.s-title', title), sub ? h('div.s-sub', sub) : null), h('label.switch', h('input', { type: 'checkbox', checked: !!s.settings[key], onchange: (e) => set((st) => { st.settings[key] = e.target.checked; }) }), h('i')));
     const rk = rankOf(s.rating.value);
-    const wins = s.games.filter((g) => g.outcome === 'win').length, losses = s.games.filter((g) => g.outcome === 'loss').length, draws = s.games.filter((g) => g.outcome === 'draw').length;
+    const rec = s.games.filter(countsAsGame);
+    const wins = rec.filter((g) => g.outcome === 'win').length, losses = rec.filter((g) => g.outcome === 'loss').length, draws = rec.filter((g) => g.outcome === 'draw').length;
     const nameIn = h('input', { type: 'text', value: s.profile.name, maxlength: 24, onchange: (e) => { store.update((st) => { st.profile.name = e.target.value.trim() || 'Player'; }); store.flush(); toast('Saved', 'good'); } });
     const bioIn = h('input', { type: 'text', value: s.profile.bio || '', maxlength: 80, placeholder: 'A line about you (optional)', onchange: (e) => { store.update((st) => { st.profile.bio = e.target.value; }); store.flush(); } });
     root.replaceChildren(

@@ -14,6 +14,7 @@ import { explainPanel } from '../explainui.js';
 import { currentRung, tier } from '../ladder.js';
 import { PUZZLES } from '../data/puzzles.js';
 import { play as sfx, playForMove } from '../sound.js';
+import { createRecorder, resultOf } from '../gamelog.js';
 import { revealBelow } from '../playout.js';
 import { markDaily } from '../daily.js';
 
@@ -172,6 +173,8 @@ export function eyeTrainer(root, ctx, back) {
     const me = 'w';
     const level = currentRung();
     const chess = new Chess();
+    const glog = createRecorder({ source: 'eye', title: full ? 'Eye trainer: full scan game' : 'Eye trainer: quick scan game', color: me, opp: `${tier(level).who}`, oppElo: Number(tier(level).elo) || undefined, level });
+    let ended = false;
     const ui = makeScreen(full ? 'Full scan' : 'Quick scan', me);
     const { board, prompt, actions, say, extra, stat, drawRail } = ui;
     const show = (mv) => board.setPosition(chess.fen(), { lastMove: mv ? { from: mv.from, to: mv.to } : null, animate: false, check: checkSquare(chess) });
@@ -198,7 +201,7 @@ export function eyeTrainer(root, ctx, back) {
       if (chess.turn() !== me) return false;
       const before = chess.fen();
       let mv; try { mv = chess.move({ from: m.from, to: m.to, promotion: m.promotion }); } catch (e) { return false; }
-      const t = ++token; moves++;
+      const t = ++token; moves++; glog.sync(chess.history());
       if (moves === 10) markDaily('eye');
       clearExplain(); board.setInteractive(false); board.clearOverlays(); playForMove(mv, chess.inCheck()); show(mv);
       prompt.replaceChildren(h('div.small.muted', 'Checking your move…')); actions.replaceChildren();
@@ -245,6 +248,7 @@ export function eyeTrainer(root, ctx, back) {
         await new Promise((res) => setTimeout(res, 350)); if (!live(t)()) return;
         const before = chess.fen();
         const mv = chess.move({ from: r.uci.slice(0, 2), to: r.uci.slice(2, 4), promotion: r.uci[4] });
+        glog.sync(chess.history());
         playForMove(mv, chess.inCheck()); show(mv);
         stat.textContent = `They played ${mv.san}`;
         say(h('div', h('b', `They play ${mv.san}. `), narrateInsight(moveInsight(before, r.uci), { max: 1, mine: false }).join(' ')));
@@ -255,6 +259,7 @@ export function eyeTrainer(root, ctx, back) {
       const r = gameOverReason(chess);
       if (!r) return false;
       token++; board.setInteractive(false); markDaily('eye');
+      if (!ended) { ended = true; glog.finish(chess.history(), resultOf(chess, me)); }
       prompt.replaceChildren(h('div.task-ask', icon('award', 18), h('span', chess.isCheckmate() ? (chess.turn() === me ? 'Checkmated. Next game: check their checks first.' : 'Checkmate — you win!') : `Draw by ${r}.`)));
       actions.replaceChildren(h('button.btn.primary', { onclick: () => restart() }, 'New game'), h('button.btn', { onclick: () => menu() }, 'Done'));
       return true;
@@ -263,7 +268,7 @@ export function eyeTrainer(root, ctx, back) {
     stat.textContent = `You are White against ${tier(level).who} (${tier(level).elo}).`;
     show(null); turn();
     if (full) say('Open however you like. The four-step scan starts from your second move.');
-    teardown = () => { alive = false; token++; clearExplain(); board.destroy(); };
+    teardown = () => { if (!ended) glog.leave(chess.history()); alive = false; token++; clearExplain(); board.destroy(); };
   }
 
   menu();

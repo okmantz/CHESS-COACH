@@ -33,6 +33,7 @@ export const MODE_INFO = {
   new: { name: 'New lines', blurb: 'Lines you have not seen yet. The move is shown, you play it.' },
   weak: { name: 'Weak spots', blurb: 'Your shakiest lines first, due or not.' },
   all: { name: 'Everything', blurb: 'Every line of the openings you picked, weakest first.' },
+  repeat: { name: 'On repeat', blurb: 'Each line again and again, until the moves are automatic.' },
   surprise: { name: 'Surprise me', blurb: 'The opponent can play any reply: like a real game.' },
 };
 
@@ -43,8 +44,8 @@ export const MODE_INFO = {
 export function repertoireDrill(root, ctx, opts = {}) {
   const mode = MODE_INFO[opts.mode] ? opts.mode : 'due';
   const settings = store.get().settings;
-  const limit = opts.limit || (mode === 'surprise' ? 8 : 12);
-  let queue = buildQueue({ mode, ids: opts.ids || null, limit });
+  const limit = opts.limit || (opts.only ? 60 : mode === 'surprise' ? 8 : mode === 'repeat' ? 5 : 12);
+  let queue = buildQueue({ mode, ids: opts.ids || null, limit, only: opts.only || null, reps: opts.reps || 3 });
   let alive = true, qi = 0, chess = new Chess(), node = null, tree = null, item = null;
   let mistakes = 0, hints = 0, guided = false, locked = true, finished = false, hintLevel = 0, retrying = false, wrongHere = 0;
   const results = [];          // {course, li, outcome}
@@ -80,16 +81,18 @@ export function repertoireDrill(root, ctx, opts = {}) {
     tree = treeOf(course); node = tree; chess = new Chess();
     mistakes = 0; hints = 0; hintLevel = 0; wrongHere = 0; finished = false; leafLines = [];
     const st = item.state;
-    guided = mode === 'new' || (mode !== 'surprise' && st === 'new');
+    guided = !item.retry && (mode === 'new' || (mode !== 'surprise' && st === 'new'));
     retrying = !!item.retry;
     board.flip(course.side); board.clearOverlays(); show(null, false);
     say.replaceChildren(); after.replaceChildren();
     const line = course.lines[item.li];
     title.firstChild.textContent = mode === 'surprise' ? course.name : `${course.name}: ${line.name}`;
-    title.lastChild.textContent = guided ? 'New' : mode === 'surprise' ? 'Surprise' : retrying ? 'Again' : st === 'due' ? 'Due' : 'Drill';
+    title.lastChild.textContent = guided ? 'New' : item.recall ? 'From memory' : item.of ? `Rep ${item.rep} of ${item.of}` : mode === 'surprise' ? 'Surprise' : retrying ? 'Again' : st === 'due' ? 'Due' : 'Drill';
     progressTag.textContent = `${Math.min(qi + 1, queue.length)} of ${queue.length}`;
     bubble(guided
-      ? `New line. Follow the arrow for each of your moves: I show the move, you play it, and I explain the idea. Tomorrow I will ask you for it from memory.`
+      ? `New line. Follow the arrow for each of your moves: I show the move, you play it, and I explain the idea. Then you play it once from memory, and I ask again tomorrow.`
+      : item.recall ? 'Now from memory. You just walked through this line: play your side again without the arrows.'
+      : item.of && item.rep > 1 ? `Rep ${item.rep} of ${item.of}. Same line again: the more you repeat it, the faster the moves come.`
       : mode === 'surprise'
         ? `You are ${course.side === 'w' ? 'White' : 'Black'} in the ${course.name}. Your opponent can play any reply from the course. Play your repertoire moves from memory.`
         : retrying ? 'Once more, from memory. Look at what the opponent threatens, then recall your move.' : `${course.side === 'w' ? 'You are White.' : 'You are Black.'} Play your side of this variation from memory.`);
@@ -244,13 +247,15 @@ export function repertoireDrill(root, ctx, opts = {}) {
       store.logActivity('lessons');
       trackPlan({ kind: 'rep' });
       results.push({ course, li: item.li, outcome, name: mode === 'surprise' ? course.lines[leafLines[0]].name : course.lines[item.li].name });
-      if (outcome === 'slips' && !item.retry) retries.push({ ...item, retry: true, state: 'due' });
+      if (outcome === 'slips' && !item.retry && !item.of) retries.push({ ...item, retry: true, state: 'due' });
     }
     sfx(clean ? 'win' : 'good');
     const out = outcomeOf(course.lines[leafLines[0]].plan);
     const t = statOf(course.id, keys[lines[0]]);
     const next = t && !retrying ? (t.due - Date.now() < 3600000 ? 'again in a few minutes' : `again in ${Math.max(1, Math.round((t.due - Date.now()) / 86400000))} day${Math.round((t.due - Date.now()) / 86400000) === 1 ? '' : 's'}`) : '';
-    bubble(guided ? `That is the whole line. I will ask for it ${next || 'tomorrow'}.`
+    // a line you were just shown is played once more from memory straight away: that is what makes it stick
+    if (guided && !retrying) queue.splice(qi + 1, 0, { ...item, retry: true, recall: true, state: 'learning' });
+    bubble(guided ? `That is the whole line. Next, play it once from memory, then I will ask again ${next ? next.replace(/^again /, '') : 'tomorrow'}.`
       : clean ? `Clean: every move from memory${next ? `, so I will ask ${next}` : ''}.`
         : `Line finished with ${mistakes} slip${mistakes === 1 ? '' : 's'}${hints ? ' and some help' : ''}. ${retrying ? '' : 'You will get it again at the end of this session.'}`, clean || guided ? 'good' : '');
     if (out) bubble(out);

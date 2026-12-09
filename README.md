@@ -48,11 +48,12 @@ Basics, Tactics, **Strategy** (the "why" behind moves, `js/data/strategy.js`), O
 - **Why that move?** After a puzzle, one of your own mistakes or a lesson answer, the coach explains the idea, walks the line, shows the tempting moves that are worse (with the reply that punishes them) and how to meet other defences. Tap any move to see it on the board.
 - **Keep playing** the position out after solving it, with every move checked.
 - **Eye trainer (CCTA)** — Checks, Captures, Threats, Activate: as a position drill or during a game (`Train > Eye trainer`).
-- **Play like a grandmaster** — 30 players with setups, rules, a "guess the move" game and rule-checked play (`Learn > Grandmasters`). The rules are teaching summaries, not quotations.
+- **Play like a grandmaster** — 30 players with setups, rules, a "guess the move" game and rule-checked play (`Learn > Grandmasters`). Guess the move coaches every turn (`js/learn/masterguide.js`): a briefing of the position, a three-step hint ladder, a reason for every wrong guess, a full explanation of the master's move with an engine check, and a note on each reply. The rules are teaching summaries, not quotations.
+- **Every game is saved** — `js/gamelog.js` records games from every mode (vs computer, with Coach, two players, grandmaster play and guess, eye trainer, lesson games, keep playing, analysis board). Unfinished games are kept too. Find them in **My games** (`#/games`): replay move by move with the coach's notes, resume, or send to review.
 - **Openings in study order** — main line, key variations, then sub-lines. The ranking is curated in `js/data/openingorder.js`; edit it to change what is taught first.
 
 ## My repertoire
-Add any opening course to **My repertoire** (from the Openings hub, an opening page, or `#/repertoire`) and drill it with spaced repetition: Due, New, Weak, All or Surprise mode. Lines you play cleanly come back later; slips come back sooner. Game reports and reviews tell you where you left your repertoire. `scripts/audit-coach.mjs` brute-force checks the coach's comments against the board.
+Add any opening course to **My repertoire** (from the Openings hub, an opening page, or `#/repertoire`) and drill it with spaced repetition: Due, New, Weak, All, On repeat or Surprise mode. Use **Choose lines** on `#/repertoire` (or the + on any variation of an opening page) to add or drop individual variations. **On repeat** plays a line several times in a row (`&line=<key>&reps=3`); a new line is walked through with arrows and then played once from memory straight away. Lines you play cleanly come back later; slips come back sooner. Game reports and reviews tell you where you left your repertoire. `scripts/audit-coach.mjs` brute-force checks the coach's comments against the board.
 
 ## Grandmaster sparring
 Every opponent can be played at full strength, Eased (-150) or Gentle (-300). Eased games do not count toward passing a rung.

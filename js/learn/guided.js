@@ -13,6 +13,7 @@ import { play as sfx, playForMove } from '../sound.js';
 import { trackPlan } from '../plan.js';
 import { classBadge } from '../components.js';
 import { playChip, isPhone, revealBelow } from '../playout.js';
+import { createRecorder, resultOf } from '../gamelog.js';
 
 export const lessonDone = (track, id) => !!(store.get().lessons[track][id] || {}).done;
 function mark(track, id, patch) {
@@ -28,6 +29,14 @@ export function guidedLesson(root, ctx, track, lesson, back) {
   let chess = new Chess(start);
   let alive = true, locked = true, mode = 'watch', over = false, hintLevel = 0;
   let learnerMoves = 0, accSum = 0, bestKnown = null, history = [], hintsUsed = 0, token = 0;
+  // practice games are kept in My games (the demonstration in Watch mode is not a game of yours)
+  let glog = null;
+  const keepGame = () => {
+    if (mode !== 'practice') return;
+    if (!glog) glog = createRecorder({ source: 'lesson', title: lesson.name, color: side, opp: 'Stockfish', startFen: start });
+    glog.sync(chess.history());
+  };
+  const dropGame = () => { if (glog) glog.leave(chess.history()); glog = null; };
   const board = new Board(h('div'), { orientation: side, coords: settings.coords, legalDots: settings.legalDots, animate: settings.animations, autoQueen: false,
     canSelect: (sq) => !locked && chess.get(sq) && chess.get(sq).color === chess.turn() && chess.turn() === side,
     legalTargets: (sq) => legalTargetsFor(chess, sq), onMove: (m) => userMove(m) });
@@ -37,7 +46,7 @@ export function guidedLesson(root, ctx, track, lesson, back) {
   const intro = h('div.card', h('div.row.nowrapr', h('div.course-icon', lesson.icon), h('div.grow', h('h3', { style: { margin: 0 } }, lesson.name), h('div.small.muted', lesson.summary))),
     h('details.coach-more.ideas', { open: !isPhone() }, h('summary', isEnd ? 'Key ideas' : 'The plan'), h('ul', (lesson.ideas || lesson.plan).map((x) => h('li', x)))));
   document.body.classList.add('in-learn');
-  root.replaceChildren(h('div.row.between.learn-top', h('button.back', { onclick: () => { alive = false; back(); } }, icon('left', 16), isEnd ? 'Endgames' : 'Middlegames'), sel),
+  root.replaceChildren(h('div.row.between.learn-top', h('button.back', { onclick: () => { dropGame(); alive = false; back(); } }, icon('left', 16), isEnd ? 'Endgames' : 'Middlegames'), sel),
     h('div.game-layout.learn-layout', h('div.board-col', h('div.board-box', board.el), stat), h('div.side-col', ...(isPhone() ? [h('div.card', say), intro] : [intro, h('div.card', say)]), h('div.learn-actions', ctrl))));
 
   const show = (mv, anim = true) => board.setPosition(chess.fen(), { lastMove: mv ? { from: mv.from, to: mv.to } : null, animate: anim && mv ? [{ from: mv.from, to: mv.to }] : false, check: checkSquare(chess) });
@@ -51,7 +60,7 @@ export function guidedLesson(root, ctx, track, lesson, back) {
     reset(); say.replaceChildren();
     if (m === 'watch') watch(); else practice();
   }
-  function reset() { chess = new Chess(start); over = false; learnerMoves = 0; accSum = 0; hintLevel = 0; hintsUsed = 0; bestKnown = null; history = []; locked = true; board.clearOverlays(); show(null, false); board.setInteractive(false); }
+  function reset() { dropGame(); chess = new Chess(start); over = false; learnerMoves = 0; accSum = 0; hintLevel = 0; hintsUsed = 0; bestKnown = null; history = []; locked = true; board.clearOverlays(); show(null, false); board.setInteractive(false); }
 
   /* ----- WATCH: engine plays both sides, coach narrates ----- */
   function watch() {
@@ -107,7 +116,7 @@ export function guidedLesson(root, ctx, track, lesson, back) {
         if (my !== token || !alive) return;
         await new Promise((res) => setTimeout(res, 450)); if (my !== token || !alive) return;
         const mv = chess.move({ from: r.uci.slice(0, 2), to: r.uci.slice(2, 4), promotion: r.uci[4] });
-        history.push(mv.san); playForMove(mv, chess.inCheck()); show(mv);
+        history.push(mv.san); playForMove(mv, chess.inCheck()); show(mv); keepGame();
         if (checkOver()) return;
       } catch (er) { console.warn(er); }
       nextTurn();
@@ -122,7 +131,7 @@ export function guidedLesson(root, ctx, track, lesson, back) {
     let mv; try { mv = chess.move({ from: m.from, to: m.to, promotion: m.promotion }); } catch (e) { return false; }
     if (!mv) return false;
     locked = true; board.clearOverlays(); history.push(mv.san); playForMove(mv, chess.inCheck()); show(mv, false);
-    learnerMoves++;
+    learnerMoves++; keepGame();
     const my = token;
     // evaluate the played move against the best move
     let cls = 'good', loss = 0, afterEval = null, bestUci = before ? before.uci : null;
@@ -209,6 +218,7 @@ export function guidedLesson(root, ctx, track, lesson, back) {
     return true;
   }
   function finish(result, reason) {
+    if (glog) { const r = resultOf(chess, side); glog.finish(chess.history(), { ...r, outcome: result === 'lose' ? 'loss' : result, reason: reason || r.reason || 'lesson goal reached', accuracy: learnerMoves ? Math.round(accSum / learnerMoves) : undefined }); glog = null; }
     const acc = learnerMoves ? accSum / learnerMoves : 0;
     const clean = result === 'win' && acc >= (isEnd ? 80 : 75) && hintsUsed === 0;
     if (result === 'win') { sfx('win'); mark(track, lesson.id, (l) => ({ n: (l.n || 0) + 1, ok: (l.ok || 0) + (clean ? 1 : 0), done: true, best: Math.max(l.best || 0, Math.round(acc)) })); trackPlan({ kind: 'lesson', track, id: lesson.id }); }
@@ -221,5 +231,5 @@ export function guidedLesson(root, ctx, track, lesson, back) {
   }
 
   reset(); watch();
-  return () => { alive = false; token++; document.body.classList.remove('in-learn'); board.destroy(); };
+  return () => { dropGame(); alive = false; token++; document.body.classList.remove('in-learn'); board.destroy(); };
 }

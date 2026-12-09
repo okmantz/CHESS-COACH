@@ -118,7 +118,11 @@ export function resetAll() { update((s) => { const d = defaults(); Object.keys(s
 
 /* ---------- helpers used across pages ---------- */
 
-export function saveGame(g) {
+/**
+ * Insert or update a game by id. `{ flush: false }` is for the "save after every move" calls of games in progress
+ * (the write is still debounced and always flushed when the page is hidden); a finished game is flushed at once.
+ */
+export function saveGame(g, { flush: doFlush = true } = {}) {
   update((s) => {
     g.id = g.id || uid();
     g.date = g.date || Date.now();
@@ -126,7 +130,7 @@ export function saveGame(g) {
     if (i >= 0) s.games[i] = { ...s.games[i], ...g }; else s.games.unshift(g);
     if (s.games.length > 300) s.games.length = 300;
   });
-  flush();
+  if (doFlush) flush();
   return g.id;
 }
 export const getGame = (id) => load().games.find((g) => g.id === id);

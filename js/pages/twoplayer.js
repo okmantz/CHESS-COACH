@@ -13,6 +13,7 @@ import { describePlayed, whyMove } from '../visual.js';
 import { normLines } from '../pvutil.js';
 import { whyCard, legend } from '../whyui.js';
 import { trackPlan } from '../plan.js';
+import { createRecorder } from '../gamelog.js';
 
 const KEY = 'chesscoach.live2p';
 const SETUP_KEY = 'chesscoach.setup2p';
@@ -84,6 +85,8 @@ function gameView(view, ctx, cfg, resume, back, rematch) {
   const s0 = store.get();
   const st = resume ? { ...resume } : { names: cfg.names, tc: cfg.tc, flip: cfg.flip, help: cfg.help, sans: [], clocks: null, undone: 0, hints: 0, start: Date.now() };
   const tc = TCS.find((t) => t.id === st.tc) || TCS[0];
+  const rec = createRecorder({ id: st.gameId, source: 'twoplayer', color: 'none', names: st.names, startFen: START_FEN, extra: { tc: tc.id } });
+  st.gameId = rec.id;
   const chess = new Chess();
   for (const san of st.sans) chess.move(san);
   const clocks = st.clocks || { w: tc.ms, b: tc.ms };
@@ -126,7 +129,7 @@ function gameView(view, ctx, cfg, resume, back, rematch) {
     const bottom = board.orientation, topC = bottom === 'w' ? 'b' : 'w';
     topSlot.replaceChildren(bars[topC].el); botSlot.replaceChildren(bars[bottom].el);
   }
-  const persist = () => { if (over) { localStorage.removeItem(KEY); return; } try { localStorage.setItem(KEY, JSON.stringify({ ...st, sans: chess.history(), clocks })); } catch (e) { /* ignore */ } };
+  const persist = () => { if (over) { localStorage.removeItem(KEY); return; } try { localStorage.setItem(KEY, JSON.stringify({ ...st, sans: chess.history(), clocks })); } catch (e) { /* ignore */ } rec.sync(chess.history()); };
   const lastMoveAt = (n) => { const hv = chess.history({ verbose: true }); const m = hv[(n == null ? hv.length : n) - 1]; return m ? { from: m.from, to: m.to } : null; };
   const fenAt = (n) => { if (n == null || n >= chess.history().length) return chess.fen(); const c = new Chess(); const hist = chess.history(); for (let i = 0; i < n; i++) c.move(hist[i]); return c.fen(); };
 
@@ -234,7 +237,7 @@ function gameView(view, ctx, cfg, resume, back, rematch) {
     over = true; clearInterval(timer); board.setInteractive(false); refresh(); sfx('end');
     const sans = chess.history();
     const pgn = buildPgn({ sans, headers: { White: st.names[0], Black: st.names[1], Result: result, TimeControl: tc.ms ? `${tc.ms / 1000}+${tc.inc / 1000}` : '-', Termination: reason } });
-    const id = store.saveGame({ source: 'twoplayer', color: 'none', result, sans, pgn, headers: { White: st.names[0], Black: st.names[1], Result: result }, startFen: START_FEN, moves: sans.length, tc: tc.id });
+    const id = rec.finish(sans, { result, reason, pgn, headers: { White: st.names[0], Black: st.names[1], Result: result, Termination: reason } });
     store.logActivity('games'); localStorage.removeItem(KEY); trackPlan({ kind: 'play' }); ctx.refreshChrome();
     const winner = result === '1-0' ? st.names[0] : result === '0-1' ? st.names[1] : null;
     const m = modal(h('div.col', { style: { textAlign: 'center' } }, h('div', { style: { fontSize: '46px' } }, winner ? '🏆' : '🤝'), h('h2', winner ? `${winner} wins!` : 'Draw'), h('div.muted', `by ${reason}`),

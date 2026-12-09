@@ -4,6 +4,7 @@ import { rankOf } from '../rating.js';
 import { ensureTodayPlan, currentProfile } from '../plan.js';
 import { runTask } from '../components.js';
 import { nextAction, repertoireStatus } from '../myrep.js';
+import { countsAsGame } from '../gamelog.js';
 import { gameRow } from './analyze.js';
 import { roadStrip } from '../ladderui.js';
 import { currentRung, tier, isPassed } from '../ladder.js';
@@ -25,8 +26,9 @@ export default async function home(view, ctx) {
   const done = plan.items.filter((i) => i.done).length;
   const last = s.games[0];
   const live = localStorage.getItem('chesscoach.live');
-  const wins = s.games.filter((g) => g.outcome === 'win').length;
-  const played = s.games.length;
+  const counted = s.games.filter(countsAsGame);
+  const wins = counted.filter((g) => g.outcome === 'win').length;
+  const played = counted.length;
   const unreviewed = played && !s.games.some((g) => g.review);
 
   const subtitle = played

@@ -56,3 +56,27 @@
   .level-row { flex-wrap: wrap; }
   .level-row > .row { width: 100%; justify-content: flex-end; }
 }
+
+/* grandmaster guess-the-move coaching */
+.brief { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--card-2, rgba(127,127,127,.08)); }
+.brief-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.brief-list { list-style: none; margin: 0; padding: 0; font-size: .86rem; }
+.brief-list li { padding: 5px 0 5px 14px; position: relative; cursor: pointer; line-height: 1.35; }
+.brief-list li::before { content: ""; position: absolute; left: 0; top: 11px; width: 7px; height: 7px; border-radius: 50%; background: var(--muted, #888); }
+.brief-list li.bad::before { background: var(--bad, #ef6b6b); }
+.brief-list li.good::before { background: var(--good, #5fc88f); }
+.brief-list li.info::before { background: var(--accent, #6aa5ff); }
+.hint-box { margin-top: 10px; padding: 10px 12px; border-left: 3px solid var(--accent, #6aa5ff); background: var(--card-2, rgba(127,127,127,.08)); border-radius: 0 10px 10px 0; font-size: .9rem; }
+.hint-step + .hint-step { margin-top: 8px; }
+.ex-points { margin: 6px 0 0; padding-left: 18px; font-size: .88rem; }
+.ex-points li { margin-bottom: 3px; }
+.engine-box { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line, rgba(127,127,127,.3)); }
+.opening-walk .walk li { margin-bottom: 4px; }
+
+/* repertoire: choose lines + star toggles */
+.rep-lines { margin-top: 10px; border-top: 1px solid var(--line, rgba(127,127,127,.25)); padding-top: 8px; }
+.rep-lines summary { cursor: pointer; }
+.pick-row { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-radius: 10px; }
+.pick-row.on { background: rgba(95, 200, 143, .08); }
+.line-pick[aria-pressed="true"] { color: var(--gold, #f5b83d); }
+.var-row .line-pick { margin-right: 4px; }

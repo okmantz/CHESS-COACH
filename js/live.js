@@ -19,6 +19,7 @@ import { judgeMove, searchPosition } from './judge.js';
 import { explainMove, sanOf } from './coach.js';
 import { phaseOf } from './themes.js';
 import { stopEngine } from './engine-host.js';
+import { createRecorder } from './gamelog.js';
 
 const FILES = 'abcdefgh';
 const MAX_DEPTH = 22;
@@ -54,6 +55,9 @@ export function liveBoard(view, ctx, { fen = null, setup = false, back = null } 
   let verdict = null;        // {i, m, j} for the last move you played
   const cache = new Map();   // fen -> {lines:[{white,pv,...}], depth} so a move can be judged without searching again
 
+  // every game played on the analysis board is kept in My games (new position set up = new game)
+  let glog = null;
+  const keepGame = () => { if (!glog) glog = createRecorder({ source: 'analysis', title: 'Analysis board game', color: 'none', startFen, headers: { Event: 'Analysis board' } }); glog.sync(moves.map((m) => m.san), { unfinished: false }); };
   const fenAt = (i) => (i <= 0 ? startFen : moves[i - 1].fen);
   const here = () => fenAt(idx);
   const chessHere = () => new Chess(here());
@@ -202,8 +206,8 @@ export function liveBoard(view, ctx, { fen = null, setup = false, back = null } 
   }
   function reviewWhole() {
     if (moves.length < 2) { toast('Play a few more moves first'); return; }
-    const id = store.saveGame({ source: 'import', color: 'none', sans: moves.map((m) => m.san), startFen, headers: { White: 'White', Black: 'Black', Event: 'Analysis board' }, result: '*', moves: moves.length, pgn: pgnText() });
-    ctx.navigate(`#/analyze?game=${id}`);
+    keepGame(); glog.leave(moves.map((m) => m.san), { unfinished: false });
+    ctx.navigate(`#/analyze?game=${glog.id}`);
   }
 
   function renderVerdict() { keepAnchor(sp.el, drawVerdict); }
@@ -260,6 +264,7 @@ export function liveBoard(view, ctx, { fen = null, setup = false, back = null } 
     if (!mvv) return false;
     const rec = { san: mvv.san, uci: uciOf(mvv), fenBefore: here(), fen: c.fen(), color: mvv.color, engine };
     moves = moves.slice(0, idx); moves.push(rec); idx++;
+    keepGame();
     playForMove(mvv, c.inCheck());
     verdict = null;
     afterChange({ animate: !human, restart: false });
@@ -434,6 +439,8 @@ export function liveBoard(view, ctx, { fen = null, setup = false, back = null } 
   function finishSetup() {
     const r = fenFromSetup(setupMap, setupTurn, setupCastle);
     if (r.error) { toast(r.error, 'bad'); return; }
+    if (glog) glog.leave(moves.map((m) => m.san), { unfinished: false });
+    glog = null;
     startFen = r.fen; moves = []; idx = 0; verdict = null; cache.clear();
     mode = 'play';
     board.setSquareMode(null); board.setInteractive(true);
@@ -461,6 +468,7 @@ export function liveBoard(view, ctx, { fen = null, setup = false, back = null } 
   return {
     destroy() {
       alive = false; token++; judgeToken++;
+      if (glog) glog.leave(moves.map((m) => m.san), { unfinished: false });
       document.removeEventListener('keydown', onKey);
       document.body.classList.remove('in-review');
       board.destroy();

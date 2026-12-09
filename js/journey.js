@@ -27,7 +27,7 @@ const doneFrac = (s, track, list) => (list.length ? list.filter((x) => isDone(s,
 
 /** Games the coach has reviewed, with the player's colour known. */
 export function reviewedGames(s) { return s.games.filter((g) => g.review && (g.color === 'w' || g.color === 'b')); }
-export function playedGames(s) { return s.games.filter((g) => (g.source === 'play' || g.source === 'coach-play') && (g.color === 'w' || g.color === 'b')); }
+export function playedGames(s) { return s.games.filter((g) => !g.unfinished && (g.source === 'play' || g.source === 'coach-play') && (g.color === 'w' || g.color === 'b')); }
 
 /** Weighted accuracy per phase over the last few reviewed games (the player's own moves only). */
 export function phaseProfile(s, last = 6) {

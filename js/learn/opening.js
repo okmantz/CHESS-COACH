@@ -22,7 +22,7 @@ import { whyShort as positionalWhy } from '../ideas.js';
 import { sanOf } from '../coach.js';
 import { explorer } from './explorer.js';
 import { studyPlan, TIERS } from '../openingorder.js';
-import { inRepertoire, addToRepertoire, removeFromRepertoire } from '../myrep.js';
+import { inRepertoire, addToRepertoire, removeFromRepertoire, setLineActive, lineIsActive } from '../myrep.js';
 
 export const lineStats = (courseId, li) => (store.get().lessons.openings[courseId] || { lines: {} }).lines[li] || { n: 0, ok: 0 };
 export function courseProgress(course) {
@@ -42,6 +42,7 @@ export function openingCourse(root, ctx, course, back) {
   let teardown = () => {};
   const head = h('div');
   const body = h('div');
+  let repBarEl = null;
   const mastery = (li) => { const s = lineStats(course.id, li); return h('span.mastery', [1, 2, 3].map((k) => h('i', { class: s.ok >= k ? 'on' : '' }))); };
 
   /** Add or remove this opening from "My repertoire" (changes in place). */
@@ -59,7 +60,7 @@ export function openingCourse(root, ctx, course, back) {
     head.replaceChildren(
       h('button.back', { onclick: back }, icon('left', 16), 'Openings'),
       h('div.row.nowrapr.mb', h('div.course-icon', course.icon), h('div.grow', h('h2', { style: { margin: 0 } }, course.name), h('div.small.muted', course.tagline)), h('span.tag', course.side === 'w' ? 'As White' : 'As Black')),
-      repBar(),
+      (repBarEl = repBar()),
       h('div.card.flat.mb', h('div.row.between', h('b', 'Key ideas'), h('span.xs.muted', `${Math.round(p * 100)}% learned`)), h('ul.ex-list.small', { style: { margin: '6px 0 0', paddingLeft: '18px' } }, course.ideas.map((i) => h('li', i))), h('div.mt', progress(p, { height: 6 }))));
     body.replaceChildren(mapNote(), course.deep ? deepGuide() : null, startCard(), variationList());
   }
@@ -111,8 +112,12 @@ export function openingCourse(root, ctx, course, back) {
     const f = { q: '', only: 'all' };
     const rowOf = (i) => {
       const l = course.lines[i], br = plan.branch(i);
+      const inRep = inRepertoire(course.id) && lineIsActive(course, i);
+      const rep = h('button.icon-btn.sm.line-pick', { type: 'button', 'aria-pressed': String(inRep), title: inRep ? 'In my repertoire: tap to remove' : 'Add this line to my repertoire',
+        onclick: (e) => { e.stopPropagation(); const on = !(inRepertoire(course.id) && lineIsActive(course, i)); setLineActive(course.id, i, on); toast(on ? `Added to your repertoire: ${l.name}` : `Removed: ${l.name}`, on ? 'good' : undefined);
+          rep.replaceChildren(icon(on ? 'star' : 'plus', 16)); rep.setAttribute('aria-pressed', String(on)); const nb = repBar(); repBarEl.replaceWith(nb); repBarEl = nb; } }, icon(inRep ? 'star' : 'plus', 16));
       return h('div.card.var-row', { class: i === plan.main ? 'is-main' : '', onclick: () => { st.li = i; start('learn'); } },
-        h('div.row.between.nowrapr', h('b.var-name', (l.trap ? '🪤 ' : '') + l.name), mastery(i)),
+        h('div.row.between.nowrapr', h('div.row.tight.nowrapr', rep, h('b.var-name', (l.trap ? '🪤 ' : '') + l.name)), mastery(i)),
         br ? h('div.xs.var-branch', br.text) : null,
         h('div.opening-moves', sansText(parseLine(l.moves).map((x) => x.san), i === plan.main ? 16 : 10)),
         h('div.row.mt-s.tight', ...[['Watch', 'watch'], ['Learn', 'learn'], ['Practice', 'practice']].map(([t, m]) => h('span.chip', { onclick: (e) => { e.stopPropagation(); st.li = i; start(m); } }, t)), h('span.xs.muted', `${lineStats(course.id, i).n} attempts`)));

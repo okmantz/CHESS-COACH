@@ -11,7 +11,10 @@ import { checkMove, styleScore } from '../masterrules.js';
 import { countAttack } from '../attackcount.js';
 import { botMove } from '../bot.js';
 import { currentRung, tier } from '../ladder.js';
-import { judgeMove } from '../judge.js';
+import { judgeMove, searchPosition } from '../judge.js';
+import { whyMove } from '../visual.js';
+import { createRecorder, resultOf } from '../gamelog.js';
+import { briefing, hintLadder, explainReveal, explainWrong, explainReply } from './masterguide.js';
 import { legalTargetsFor, checkSquare, uciOf, engineSafe, gameOverReason } from '../chessutil.js';
 import { classBadge } from '../components.js';
 import { moveInsight, narrateInsight } from '../insight.js';
@@ -93,69 +96,161 @@ export function masterPage(root, ctx, id, back) {
   /* ------------------------------------------------ guess the move */
   function guess() {
     teardown();
-    let alive = true, token = 0, explain = null, ply = 0, total = 0, points = 0, tries = 0;
+    let alive = true, token = 0, explain = null, ply = 0, total = 0, points = 0, tries = 0, hints = 0, pre = null, saved = false;
     const moves = game.moves.split(' ');
-    const side = game.side;
+    const side = game.side, them = side === 'w' ? 'b' : 'w';
     const chess = new Chess();
     const ui = screen('Guess the move', side);
     const { board, stat, prompt, actions, extra, say, meter } = ui;
+    const notes = {};
+    const surname = m.name.split(' ').pop();
+    const glog = createRecorder({ source: 'master-guess', title: `Guess ${surname}'s moves: ${game.white} – ${game.black}`, color: 'none', names: [game.white, game.black], extra: { master: id, site: game.site, year: game.year } });
     // skip the first opening moves so that guessing starts where there is something to think about
     const start = Math.min(12, Math.max(0, moves.length - 12)) + (side === 'b' ? 1 : 0);
     let last = null;
-    while (ply < start) last = chess.move(moves[ply++]);
+    const openingFens = [];
+    while (ply < start) { openingFens.push(chess.fen()); last = chess.move(moves[ply++]); }
     const show = (mv) => board.setPosition(chess.fen(), { lastMove: mv ? { from: mv.from, to: mv.to } : null, animate: false, check: checkSquare(chess) });
     const clear = () => { if (explain) { explain.cancel(); explain = null; } extra.replaceChildren(); };
+    const briefOn = () => store.get().settings.masterBrief !== false;
+    const flash = (sqs) => { if (sqs && sqs.length) board.flashSquares(sqs); };
 
-    function ask() {
+    // keep the whole game (with what the coach said about each move) so it can be replayed and reviewed later
+    function keep(final) {
+      if (!total && !final) return;
+      const sans = moves.slice(0, Math.max(ply, start));
+      const full = final ? moves : sans;
+      const extraInfo = { notes, guessScore: total ? Math.round((100 * points) / total) : 0, ofMoves: total };
+      if (final) { glog.finish(full, { result: game.result, ...extraInfo }); saved = true; }
+      else if (!saved) { glog.leave(full, extraInfo); }
+    }
+
+    function openingWalk() {
+      const items = [];
+      let c = new Chess();
+      for (let i = 0; i < start; i++) {
+        const fen = c.fen(), mv = c.move(moves[i]);
+        const txt = i % 2 === (side === 'w' ? 0 : 1) ? explainReveal(fen, uciOf(mv), m).points.map((p) => p.text).slice(0, 1).join(' ') : explainReply(fen, uciOf(mv));
+        items.push(h('li', h('b', `${Math.floor(i / 2) + 1}${i % 2 ? '…' : '.'}${mv.san}`), txt ? ` — ${txt}` : ''));
+      }
+      return h('details.card.opening-walk', h('summary', h('b', 'Why the opening went this way')), h('ol.small.walk', { start: 1 }, items));
+    }
+
+    function toggleBrief() { store.update((s) => { s.settings.masterBrief = !briefOn(); }); ask(true); }
+
+    function brief(fen) {
+      const b = briefing(fen, side, m);
+      return h('div.brief',
+        h('div.brief-head', icon('search', 16), h('b', b.headline)),
+        h('ul.brief-list', b.lines.map((l) => h('li', { class: l.tone, onclick: () => flash(l.squares), title: l.squares.length ? 'Show on the board' : '' }, l.text))));
+    }
+
+    function ask(again) {
       if (!alive) return;
       if (ply >= moves.length) return done();
-      if (chess.turn() !== side) { const mv = chess.move(moves[ply++]); playForMove(mv, chess.inCheck()); show(mv); return ask(); }
-      tries = 0;
+      if (chess.turn() !== side) {
+        const before = chess.fen();
+        const mv = chess.move(moves[ply++]); playForMove(mv, chess.inCheck()); show(mv);
+        const why = explainReply(before, uciOf(mv));
+        notes[ply - 1] = { cls: 'book', text: `${game[them === 'w' ? 'white' : 'black']} played ${why}` };
+        say(h('div', h('b', `${game[them === 'w' ? 'white' : 'black']}: `), why), '');
+        return ask();
+      }
+      if (!again) { tries = 0; hints = 0; }
+      const fen = chess.fen(), want = moves[ply];
+      const wantMv = new Chess(fen).move(want), wantUci = uciOf(wantMv);
+      const ladder = hintLadder(fen, wantUci, m, { later: moves.slice(ply + 1, ply + 5).map((s) => { try { const p = new Chess(fen); return uciOf(p.move(s)); } catch (e) { return ''; } }) });
+      if (!again) pre = prefetch(fen);
       stat.textContent = `Move ${Math.floor(ply / 2) + 1} · score ${total ? Math.round((100 * points) / total) : 0}%`;
-      prompt.replaceChildren(h('div.task-ask', icon('target', 18), h('span', `What did ${m.name.split(' ').pop()} play?`)));
-      actions.replaceChildren(h('button.btn.small', { onclick: () => reveal(null) }, icon('eye', 15), 'Show me'));
+      prompt.replaceChildren(h('div.task-ask', icon('target', 18), h('span', `What did ${surname} play?`)),
+        briefOn() ? brief(fen) : null,
+        hints ? hintBox(ladder, fen, wantUci) : null);
+      const help = hints >= 3 ? null : h('button.btn.small', { onclick: () => { hints++; ask(true); const s = ladder[hints]; if (s && s.squares.length) flash(s.squares); } }, icon('bulb', 15), hints ? 'Another hint' : 'Hint');
+      actions.replaceChildren(help,
+        h('button.btn.small', { onclick: toggleBrief }, icon('search', 15), briefOn() ? 'Hide the briefing' : 'Show the briefing'),
+        h('button.btn.small', { onclick: () => reveal(null) }, icon('eye', 15), 'Show me'));
       board.o.canSelect = (q) => !!chess.get(q) && chess.get(q).color === side;
       board.o.legalTargets = (q) => legalTargetsFor(chess, q);
       board.o.onMove = (mv) => attempt(mv);
       board.setInteractive(true);
+      board.setHint(hints >= 2 ? [wantUci.slice(0, 2)] : []);
+      if (!again && ply === start && openingFens.length) extra.replaceChildren(openingWalk());
     }
+
+    function hintBox(ladder, fen, wantUci) {
+      const steps = ladder.slice(0, Math.min(hints, 3));
+      return h('div.hint-box', steps.map((s) => h('div.hint-step', h('b', `${s.level}. ${s.title}: `), s.text,
+        s.moves ? h('div.chip-row.mt-s', s.moves.map((x) => h('button.chip', { onclick: () => attempt({ from: x.uci.slice(0, 2), to: x.uci.slice(2, 4), promotion: x.uci[4] }) }, x.san))) : null)));
+    }
+
+    function prefetch(fen) {
+      const t = token;
+      return (async () => { try { const e = await ctx.engine(); if (!alive || t !== token || !engineSafe(fen)) return null; return await searchPosition(e, fen, { depth: 13, movetime: 1200, multipv: 3 }); } catch (e) { return null; } })();
+    }
+
     function attempt(input) {
-      const probe = new Chess(chess.fen());
+      const fen = chess.fen();
+      const probe = new Chess(fen);
       let mv; try { mv = probe.move({ from: input.from, to: input.to, promotion: input.promotion }); } catch (e) { return false; }
-      if (mv.san.replace(/[+#]/g, '') === moves[ply].replace(/[+#]/g, '')) { sfx('good'); reveal(tries ? 'second' : 'first'); return false; }
+      if (mv.san.replace(/[+#]/g, '') === moves[ply].replace(/[+#]/g, '')) { sfx('good'); reveal(tries || hints ? 'second' : 'first'); return false; }
       tries++; sfx('bad');
-      const first = checkMove(chess.fen(), uciOf(mv), m.rules.map((r) => r.check)).find((x) => x.status === 'no');
-      say(h('div', h('b', `Not ${mv.san}. `), first ? first.text : tries === 1 ? 'Think about the rules: which one fits here?' : 'Look at the piece that is doing the least, and at their king.'), 'bad');
-      if (tries >= 2) reveal(null);
+      const w = explainWrong(fen, uciOf(mv), uciOf(new Chess(fen).move(moves[ply])), m);
+      board.flashSquares(w.squares, 900);
+      say(h('div', h('b', `${w.text} `), h('ul.ex-points', w.points.map((p) => h('li', p))),
+        tries < 3 ? h('div.small.muted', tries === 1 ? 'Try again — or press Hint for a nudge.' : 'One more try. A hint will narrow it down.') : null), 'bad');
+      if (tries === 2 && hints < 1) { hints = 1; ask(true); }
+      if (tries >= 3) reveal(null);
       return false;
     }
-    function reveal(how) {
+
+    function pointList(pts) { return h('ul.ex-points', pts.map((p) => h('li', p.text))); }
+
+    async function reveal(how) {
       const before = chess.fen();
-      board.setInteractive(false); clear();
+      const t = ++token;
+      board.setInteractive(false); board.setHint([]); clear();
       const mv = chess.move(moves[ply++]); show(mv);
+      const uci = uciOf(mv);
       total += 1; points += how === 'first' ? 1 : how === 'second' ? 0.5 : 0;
-      const ins = moveInsight(before, uciOf(mv));
-      say(h('div', h('b', `${how ? 'Yes: ' : 'The game went '}${mv.san}. `), narrateInsight(ins, { max: 2, mine: false }).join(' '), ruleList(checkMove(before, uciOf(mv), m.rules.map((r) => r.check)))), how ? 'good' : '');
+      const ex = explainReveal(before, uci, m);
+      if (ex.overlay) board.setOverlay({ arrows: ex.overlay.arrows, marks: ex.overlay.marks });
+      const engineBox = h('div.engine-box', h('div.small.muted', icon('cpu', 14), ' Checking with the engine…'));
+      notes[ply - 1] = { cls: how === 'first' ? 'best' : how === 'second' ? 'good' : 'book', text: `${how ? 'You found it. ' : `${surname}'s move. `}${ex.points.map((p) => p.text).join(' ')}` };
+      say(h('div', h('b', `${how ? 'Yes: ' : `${surname} played `}${mv.san}. `), h('span', ex.headline), pointList(ex.points),
+        ruleList(checkMove(before, uci, m.rules.map((r) => r.check))), engineBox), how ? 'good' : '');
       if (m.rules.some((r) => r.check === 'attackers')) {
-        const a = countAttack(chess.fen(), side === 'w' ? 'b' : 'w');
+        const a = countAttack(chess.fen(), them);
         meter.replaceChildren(a ? h('div.attack-count', h('span.tag', { class: a.verdict === 'attack' ? 'good' : a.verdict === 'even' ? 'warn' : '' }, `Around their king: ${a.attackers.length} attackers, ${a.defenders.length} defenders`)) : null);
       }
       prompt.replaceChildren(h('div.task-ask', icon('bulb', 18), h('span', 'Read why, then continue.')));
       actions.replaceChildren(
-        h('button.btn.small', { onclick: () => { clear(); explain = explainPanel({ ctx, board, fen: before, known: [uciOf(mv)], title: `Engine check of ${mv.san}` }); extra.replaceChildren(h('div.card', explain.el)); } }, icon('eye', 15), 'Go deeper'),
+        h('button.btn.small', { onclick: () => { clear(); explain = explainPanel({ ctx, board, fen: before, known: [uci], title: `Engine check of ${mv.san}` }); extra.replaceChildren(h('div.card', explain.el)); } }, icon('eye', 15), 'Go deeper'),
         h('button.btn.primary', { onclick: () => { if (explain) explain.restore(); clear(); board.clearOverlays(); ask(); } }, 'Continue', icon('right', 16)));
+      // engine opinion: is the master's move the engine's choice, and by how much?
+      try {
+        const r = await (pre || prefetch(before));
+        if (!alive || !r || t !== token) { if (alive && t === token) engineBox.remove(); return; }
+        const w = whyMove({ fen: before, uci, lines: r.lines });
+        const eng = w.points.filter((p) => ['engine', 'material', 'threat'].includes(p.kind)).slice(0, 3).map((p) => ({ ...p, text: p.text.replace(/ \(\)/g, '') }));
+        engineBox.replaceChildren(h('div.row.tight', h('b.small', 'Engine check'), w.label ? h('span.tag', { class: w.label.tone }, w.label.text) : null), eng.length ? pointList(eng) : null);
+        if (eng.length) notes[ply - 1].text += ` Engine: ${eng.map((p) => p.text).join(' ')}`;
+      } catch (e) { engineBox.remove(); }
     }
+
     function done() {
       const pct = total ? Math.round((100 * points) / total) : 0;
       save(id, { guess: Math.max(record(id).guess, pct) });
+      keep(true);
       board.setInteractive(false); sfx('win');
-      prompt.replaceChildren(h('div.task-ask', icon('award', 18), h('span', `Game finished (${game.result}). You found ${pct}% of the moves.`)));
-      actions.replaceChildren(h('button.btn.primary', { onclick: () => playLike(side) }, 'Now play like this'), h('button.btn', { onclick: () => overview() }, 'Done'));
+      prompt.replaceChildren(h('div.task-ask', icon('award', 18), h('span', `Game finished (${game.result}). You found ${pct}% of the moves.`)),
+        h('div.small.muted', 'The game and the coach’s notes are saved in My games, so you can replay it any time.'));
+      actions.replaceChildren(h('button.btn.primary', { onclick: () => playLike(side) }, 'Now play like this'),
+        h('a.btn', { href: `#/games?replay=${glog.id}` }, 'Replay with notes'), h('button.btn', { onclick: () => overview() }, 'Done'));
     }
     show(last);
-    say(`${game.white} – ${game.black}, ${game.site} ${game.year}. The opening moves are already played.`);
+    say(`${game.white} – ${game.black}, ${game.site} ${game.year}. The opening moves are already played; press Hint whenever you are lost.`);
     ask();
-    teardown = () => { alive = false; token++; clear(); board.destroy(); };
+    teardown = () => { alive = false; token++; clear(); keep(false); board.destroy(); };
   }
 
   /* ------------------------------------------------ play like */
@@ -171,10 +266,16 @@ export function masterPage(root, ctx, id, back) {
     const show = (mv) => board.setPosition(chess.fen(), { lastMove: mv ? { from: mv.from, to: mv.to } : null, animate: false, check: checkSquare(chess) });
     const clear = () => { if (explain) { explain.cancel(); explain = null; } extra.replaceChildren(); };
     const ids = m.rules.map((r) => r.check);
+    const surname = m.name.split(' ').pop();
+    const notes = {};
+    const sans = [], lens = [];       // chess.load() forgets the move list, so the game record keeps its own
+    const sansNow = () => sans.slice();
+    const glog = createRecorder({ source: 'master', title: `Playing like ${surname} (${side === 'w' ? 'White' : 'Black'})`, color: side, opp: tier(level).who, oppElo: tier(level).elo, level, extra: { master: id } });
+    const styleExtra = () => ({ notes, styleScore: styleScore(all) });
 
     function setupHint() {
       if (mine >= 4) return null;
-      const played = chess.history();
+      const played = sans;
       const list = (side === 'w' ? m.setup.white : (played[0] === 'e4' ? m.setup.vsE4 : m.setup.vsD4)).split(' ');
       const legal = new Chess(chess.fen()).moves().map((s) => s.replace(/[+#]/g, ''));
       const left = list.filter((s) => legal.includes(s));
@@ -183,7 +284,7 @@ export function masterPage(root, ctx, id, back) {
     function status() {
       const score = styleScore(all);
       stat.textContent = `Against ${tier(level).who} (${tier(level).elo})${score == null ? '' : ` · style score ${score}%`}`;
-      const a = ids.includes('attackers') && chess.history().length >= 14 ? countAttack(chess.fen(), side === 'w' ? 'b' : 'w') : null;
+      const a = ids.includes('attackers') && sans.length >= 14 ? countAttack(chess.fen(), side === 'w' ? 'b' : 'w') : null;
       meter.replaceChildren(a ? h('span.tag', { class: a.verdict === 'attack' ? 'good' : a.verdict === 'even' ? 'warn' : '' }, `Their king: ${a.attackers.length} attackers vs ${a.defenders.length} defenders`) : '');
     }
     function myTurn() {
@@ -201,7 +302,7 @@ export function masterPage(root, ctx, id, back) {
       if (chess.turn() !== side) return false;
       const before = chess.fen();
       let mv; try { mv = chess.move({ from: input.from, to: input.to, promotion: input.promotion }); } catch (e) { return false; }
-      const t = ++token; mine++; history.push(before);
+      const t = ++token; mine++; history.push(before); lens.push(sans.length); sans.push(mv.san);
       clear(); board.setInteractive(false); board.clearOverlays(); playForMove(mv, chess.inCheck()); show(mv);
       prompt.replaceChildren(h('div.small.muted', 'Checking…'));
       const res = checkMove(before, uciOf(mv), ids);
@@ -217,6 +318,9 @@ export function masterPage(root, ctx, id, back) {
         bad ? h('div.small', `Soundness first: this loses ground${bestSan ? `, ${bestSan} was needed` : ''}. No grandmaster rule excuses that.`) : null,
         ruleList(res),
         j && !j.isTop && bestSan ? h('button.play-chip.mt-s', { onclick: () => { takeback(); explain = explainPanel({ ctx, board, fen: before, known: [j.best] }); extra.replaceChildren(h('div.card', explain.el)); } }, icon('eye', 14), `Take back and show why ${bestSan}`) : null), bad ? 'bad' : 'good');
+      notes[sans.length - 1] = { cls: j ? j.cls : undefined, best: bestSan || undefined,
+        text: `${bad ? `This loses ground${bestSan ? `; ${bestSan} was needed` : ''}. ` : ''}${res.filter((x) => x.status).map((x) => `${m.rules.find((r) => r.check === x.id).label}: ${x.text}`).join(' ')}`.trim() };
+      glog.sync(sansNow(), styleExtra());
       status();
       if (!finished()) reply();
       return true;
@@ -231,13 +335,14 @@ export function masterPage(root, ctx, id, back) {
         await new Promise((res) => setTimeout(res, 300));
         if (!alive || t !== token) return;
         const mv = chess.move({ from: r.uci.slice(0, 2), to: r.uci.slice(2, 4), promotion: r.uci[4] });
-        playForMove(mv, chess.inCheck()); show(mv);
+        sans.push(mv.san); playForMove(mv, chess.inCheck()); show(mv);
+        glog.sync(sansNow(), styleExtra());
         if (!finished()) myTurn();
       } catch (er) { prompt.replaceChildren(h('div.small.muted', 'The engine is not available.')); }
     }
     function takeback() {
       if (!history.length) return;
-      token++; clear(); chess.load(history.pop()); mine = Math.max(0, mine - 1); all.splice(-ids.length, ids.length);
+      token++; clear(); chess.load(history.pop()); sans.length = lens.pop(); for (const k of Object.keys(notes)) if (+k >= sans.length) delete notes[k]; mine = Math.max(0, mine - 1); all.splice(-ids.length, ids.length);
       board.clearOverlays(); show(null); myTurn();
     }
     function finished() {
@@ -245,12 +350,13 @@ export function masterPage(root, ctx, id, back) {
       if (mine >= 10) { const score = styleScore(all); if (score != null) save(id, { style: Math.max(record(id).style, score) }); }
       if (!r) return false;
       token++; board.setInteractive(false); save(id, { games: record(id).games + 1 });
+      glog.finish(sansNow(), { ...resultOf(chess, side), ...styleExtra() });
       prompt.replaceChildren(h('div.task-ask', icon('award', 18), h('span', `${chess.isCheckmate() ? (chess.turn() === side ? 'Checkmated.' : 'Checkmate — you win!') : `Draw by ${r}.`} Style score ${styleScore(all) ?? '—'}%.`)));
       actions.replaceChildren(h('button.btn.primary', { onclick: () => start() }, 'New game'), h('button.btn', { onclick: () => overview() }, 'Done'));
       return true;
     }
     function start() { playLike(side); }
-    teardown = () => { alive = false; token++; clear(); board.destroy(); };
+    teardown = () => { alive = false; token++; clear(); if (!glog.finished) glog.leave(sansNow(), styleExtra()); board.destroy(); };
     show(null);
     if (side === 'w') myTurn(); else reply();
   }

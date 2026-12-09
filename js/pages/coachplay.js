@@ -26,6 +26,7 @@ import { tier, currentRung, recordResult, progressFor, isPassed, resultOf } from
 import { avatarEl } from '../avatars.js';
 import { play as sfx, playForMove } from '../sound.js';
 import { trackPlan } from '../plan.js';
+import { createRecorder } from '../gamelog.js';
 import { repertoireCard } from '../repcheck.js';
 import { describePlayed, whyMove, COL } from '../visual.js';
 import { whyCard, legend as visLegend } from '../whyui.js';
@@ -132,6 +133,8 @@ function gameView(view, ctx, cfg, back) {
   const hintCache = new Map();    // fen -> the engine's best move, searched deeper than the live judge so hints are reliable
   let hintBusy = false;
   const sans = [], ucis = [];
+  // every Coach game is kept in My games from its second move on; leaving mid-game keeps it as an unfinished game
+  const glog = createRecorder({ source: 'coach-play', color: me, opp: `${L.who} · ${L.name}${cfg.ease ? ' (eased)' : ''}`, oppElo: easedElo(cfg.level, cfg.ease || 0), level: cfg.level, startFen: START_FEN, extra: { tc: 'unlimited', rated: false } });
 
   const board = new Board(h('div'), { orientation: me, coords: settings.coords, legalDots: settings.legalDots, autoQueen: settings.autoQueen, animate: settings.animations, interactive: true,
     canSelect: (sq) => !over && !busy && chess.turn() === me && chess.get(sq) && chess.get(sq).color === me,
@@ -171,7 +174,7 @@ function gameView(view, ctx, cfg, back) {
 
   view.replaceChildren(h('div.page.game', h('div.game-layout.fit',
     h('div.board-col',
-      h('div.row.between.nowrapr.game-head', h('button.back', { style: { margin: 0 }, onclick: () => { if (over || !sans.length) back(); else confirmDialog('Leave this game? It will not be saved.', { ok: 'Leave' }).then((ok) => ok && back()); } }, icon('left', 16), 'Road'),
+      h('div.row.between.nowrapr.game-head', h('button.back', { style: { margin: 0 }, onclick: () => { if (over || !sans.length) back(); else confirmDialog('Leave this game? It stays in My games as an unfinished game, so you can review it later.', { ok: 'Leave' }).then((ok) => ok && back()); } }, icon('left', 16), 'Road'),
         h('div.row.tight', h('span.tag.accent', MODES.find((m) => m.id === cfg.mode).name), h('span.tag', `${supportLevel(cfg.level)} support`))),
       stage.el, h('div.board-box', board.el), bottom.el, status),
     h('div.side-col', strip.el, actions, talk ? talk.el : null, dock.el, checklist))));
@@ -392,7 +395,7 @@ function gameView(view, ctx, cfg, back) {
   /* ---------- commit a move that stands ---------- */
   function commit(mv, uci, j, fenBefore, overridden = false) {
     const ply = sans.length;
-    sans.push(mv.san); ucis.push(uci);
+    sans.push(mv.san); ucis.push(uci); glog.sync(sans);
     const rec = { ply, fenBefore, san: mv.san, uci, moveNo: Math.floor(ply / 2) + 1, color: me, cls: j ? j.cls : 'good', loss: j ? j.loss : 0, cpLoss: j ? j.cpLoss : 0, j, overridden, hints: hintLevel, phase: phaseOf(fenBefore, ply) };
     recs.push(rec);
     if (guided || checking) feedback(rec, mv);
@@ -462,7 +465,7 @@ function gameView(view, ctx, cfg, back) {
     if (!uci) { const mv0 = chess.moves({ verbose: true })[0]; uci = mv0.from + mv0.to + (mv0.promotion || ''); }
     if (talk) talk.endPreview();
     const mv = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
-    sans.push(mv.san); ucis.push(uci);
+    sans.push(mv.san); ucis.push(uci); glog.sync(sans);
     lastBot = { fenBefore: fen, uci, san: mv.san };
     playForMove(mv, chess.inCheck());
     board.setPosition(chess.fen(), { lastMove: { from: mv.from, to: mv.to }, animate: [{ from: mv.from, to: mv.to }], check: checkSquare(chess) });
@@ -496,7 +499,7 @@ function gameView(view, ctx, cfg, back) {
     const hintsUsed = hintedFens.size, takebacks = COUNT_BLUNDER_CHECK_RETRIES ? habits.retried : 0;
     const crowns = crownsFor({ outcome, hints: hintsUsed, takebacks });
     recordCrowns(L.n, crowns);
-    const id = store.saveGame({ source: 'coach-play', color: me, result, outcome, reason, sans: sans.slice(), pgn, level: cfg.level, oppElo: easedElo(cfg.level, cfg.ease || 0), oppName: `${L.who} · ${L.name}${cfg.ease ? ' (eased)' : ''}`, tc: 'unlimited', rated: false, hints: hintsUsed, takebacks, crowns, startFen: START_FEN, moves: sans.length });
+    const id = glog.finish(sans.slice(), { result, outcome, reason, pgn, hints: hintsUsed, takebacks, crowns });
     store.logActivity('games'); trackPlan({ kind: 'play' });
     sfx(outcome === 'win' ? 'win' : 'end');
     const rep = buildReport();
@@ -603,5 +606,5 @@ function gameView(view, ctx, cfg, back) {
   setTimeout(() => { if (alive && !over) stage.say(personaLine(L.n, 'greet'), { mood: 'happy' }); }, 700);
   sayText(guided ? `Let's play! You are ${me === 'w' ? 'White' : 'Black'} against ${L.who} (${L.elo}). ${T.habit}\nI will not give you moves unless you ask — and I will stop you if you are about to blunder.` : `Good luck! I will stay quiet and only step in before a serious mistake.`);
   if (me === 'w') beginMyTurn(); else botTurn();
-  return () => { alive = false; token++; stage.destroy(); if (talk) talk.destroy(); document.body.classList.remove('in-game'); board.destroy(); };
+  return () => { if (!over) glog.leave(sans); alive = false; token++; stage.destroy(); if (talk) talk.destroy(); document.body.classList.remove('in-game'); board.destroy(); };
 }

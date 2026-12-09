@@ -12,6 +12,7 @@ import { explainPanel } from '../explainui.js';
 import { currentRung } from '../ladder.js';
 import { play as sfx, playForMove } from '../sound.js';
 import { revealBelow } from '../playout.js';
+import { createRecorder, resultOf } from '../gamelog.js';
 
 /**
  * Take over `board` and play on from `fen`.
@@ -24,6 +25,10 @@ export function continuePlay({ ctx, board, fen, side, host, onExit = null }) {
   const prev = { onMove: board.o.onMove, canSelect: board.o.canSelect, legalTargets: board.o.legalTargets, interactive: board.o.interactive };
   let alive = true, locked = true, token = 0, explain = null, strong = true;
   const history = [];                       // FENs before each learner move, for take-back
+  // the game is kept in My games. `sans` is our own list because chess.load() (used by take-back) forgets the move history
+  const sans = [], lens = [];
+  const glog = createRecorder({ source: 'keep', title: 'Keep playing from a position', color: side, opp: 'Stockfish', startFen: fen });
+  let ended = false;
 
   const feed = h('div.cp-feed');
   const stat = h('div.small.muted');
@@ -49,6 +54,7 @@ export function continuePlay({ ctx, board, fen, side, host, onExit = null }) {
     const r = gameOverReason(chess);
     if (!r) return false;
     locked = true; board.setInteractive(false);
+    if (!ended) { ended = true; glog.finish(sans, resultOf(chess, side)); }
     const won = chess.isCheckmate() && chess.turn() !== side;
     stat.textContent = 'Game over';
     say(chess.isCheckmate() ? (won ? 'Checkmate — you finished it off.' : 'Checkmate. Take back and look at their threats first.') : `Draw by ${r}.`, won ? 'good' : '');
@@ -72,6 +78,7 @@ export function continuePlay({ ctx, board, fen, side, host, onExit = null }) {
       if (!alive || my !== token || !uci) return;
       const before = chess.fen();
       const mv = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+      sans.push(mv.san); glog.sync(sans);
       playForMove(mv, chess.inCheck()); show(mv);
       const ins = moveInsight(before, uci);
       say(h('div', h('b', `They play ${mv.san}. `), narrateInsight(ins, { max: 1, mine: false }).join(' ')));
@@ -82,7 +89,7 @@ export function continuePlay({ ctx, board, fen, side, host, onExit = null }) {
     if (locked || chess.turn() !== side) return false;
     const before = chess.fen();
     let mv; try { mv = chess.move({ from: m.from, to: m.to, promotion: m.promotion }); } catch (e) { return false; }
-    locked = true; token++; history.push(before); clearExplain();
+    locked = true; token++; history.push(before); lens.push(sans.length); sans.push(mv.san); glog.sync(sans); clearExplain();
     board.clearOverlays(); playForMove(mv, chess.inCheck()); show(mv);
     const my = token;
     stat.textContent = 'Checking your move…';
@@ -106,7 +113,7 @@ export function continuePlay({ ctx, board, fen, side, host, onExit = null }) {
   function takeback() {
     if (!history.length) return;
     token++; clearExplain();
-    chess.load(history.pop());
+    chess.load(history.pop()); sans.length = lens.pop();
     board.clearOverlays(); show(null);
     locked = false; board.setInteractive(true); stat.textContent = 'Taken back — try another idea.';
   }
@@ -128,6 +135,7 @@ export function continuePlay({ ctx, board, fen, side, host, onExit = null }) {
   }
   function stop() {
     if (!alive) return;
+    if (!ended) glog.leave(sans);
     alive = false; token++; clearExplain(); panel.remove();
     Object.assign(board.o, prev);
     board.setInteractive(false);

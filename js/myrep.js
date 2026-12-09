@@ -60,8 +60,42 @@ export function setScope(id, scope) {
 /** Indexes of the variations a course asks you to know: the main line and key variations ("core"), or every variation ("all"). */
 export function activeLines(course, scope = scopeOf(course.id)) {
   const plan = studyPlan(course);
-  return scope === 'all' ? plan.sequence.slice() : [...plan.tiers[0], ...plan.tiers[1]];
+  const base = scope === 'all' ? plan.sequence.slice() : [...plan.tiers[0], ...plan.tiers[1]];
+  const picks = picksOf(course.id);
+  if (!Object.keys(picks).length) return base;
+  const { keys } = keysOf(course);
+  const out = base.filter((i) => picks[keys[i]] !== false);                    // lines you switched off
+  for (const i of plan.sequence) if (picks[keys[i]] === true && !out.includes(i)) out.push(i);   // lines you added, in study order
+  return out.sort((a, b) => plan.rank(a) - plan.rank(b));
 }
+
+/* ---------------------------------------------------------------- choosing individual lines */
+/** { [lineKey]: true (you added it) | false (you switched it off) } for lines that differ from the opening's default set. */
+export const picksOf = (courseId) => (root().courses[courseId] || {}).picks || {};
+/** Is this variation part of what you drill? (default set for the scope, changed by your own picks) */
+export function lineIsActive(course, li) { return activeLines(course).includes(li); }
+/**
+ * Add a variation to your repertoire or take it out. Adds the opening itself when needed. A pick that equals the default is
+ * forgotten, so the store only holds what you changed. @returns whether the line is now in your repertoire
+ */
+export function setLineActive(courseId, li, on) {
+  const course = courseById(courseId);
+  if (!course) return false;
+  if (!inRepertoire(courseId)) addToRepertoire(courseId);
+  const key = keysOf(course).keys[li];
+  const scope = scopeOf(courseId);
+  const plan = studyPlan(course);
+  const dflt = (scope === 'all' ? plan.sequence : [...plan.tiers[0], ...plan.tiers[1]]).includes(li);
+  store.update((s) => {
+    const c = s.myrep.courses[courseId];
+    c.picks = c.picks || {};
+    if (on === dflt) delete c.picks[key]; else c.picks[key] = !!on;
+    if (!Object.keys(c.picks).length) delete c.picks;
+  });
+  store.flush();
+  return lineIsActive(course, li);
+}
+export const toggleLine = (courseId, li) => { const c = courseById(courseId); return setLineActive(courseId, li, !(c && inRepertoire(courseId) && lineIsActive(c, li))); };
 
 export function statOf(courseId, key) { const c = root().lines[courseId]; return (c && c[key]) || null; }
 const blank = () => ({ box: 0, due: 0, n: 0, ok: 0, miss: 0, last: 0, first: 0 });
@@ -142,17 +176,19 @@ export function repertoireStatus(now = Date.now()) {
  * Lines from different openings are interleaved, which makes them stick better than doing one opening at a time.
  * @returns {{course: object, li: number, key: string, state: string}[]}
  */
-export function buildQueue({ mode = 'due', ids = null, limit = 12, newPerSession = 4, now = Date.now(), rand = Math.random } = {}) {
+export function buildQueue({ mode = 'due', ids = null, limit = 12, newPerSession = 4, now = Date.now(), rand = Math.random, only = null, reps = 3 } = {}) {
   const courses = (ids ? ids.map(courseById).filter(Boolean) : repertoireCourses());
   const per = courses.map((course) => {
     const { keys } = keysOf(course);
     const plan = studyPlan(course);
-    const items = activeLines(course).map((li) => {
+    const items = (only ? plan.sequence : activeLines(course)).map((li) => {
       const key = keys[li], t = statOf(course.id, key), state = lineState(course.id, key, now);
       return { course, li, key, state, box: t ? t.box : 0, overdue: t ? now - t.due : 0, rank: plan.rank(li) };
     });
     let pick;
-    if (mode === 'new') pick = items.filter((x) => x.state === 'new').sort((a, b) => a.rank - b.rank);
+    if (only) pick = items.filter((x) => only.includes(x.key)).sort((a, b) => a.rank - b.rank);
+    else if (mode === 'repeat') pick = items.slice().sort((a, b) => a.box - b.box || a.rank - b.rank);
+    else if (mode === 'new') pick = items.filter((x) => x.state === 'new').sort((a, b) => a.rank - b.rank);
     else if (mode === 'weak') pick = items.filter((x) => x.state !== 'new').sort((a, b) => a.box - b.box || b.overdue - a.overdue);
     else if (mode === 'all' || mode === 'surprise') pick = items.slice().sort((a, b) => (a.state === 'new') - (b.state === 'new') || a.box - b.box || a.rank - b.rank);
     else {
@@ -168,6 +204,12 @@ export function buildQueue({ mode = 'due', ids = null, limit = 12, newPerSession
     let any = false;
     for (const list of per) if (k < list.length && out.length < limit) { out.push(list[k]); any = true; }
     if (!any) break;
+  }
+  // "repeat": each line is played several times in a row (the first counts for the spaced-repetition schedule, the rest are practice)
+  if (mode === 'repeat' || only) {
+    const n = Math.max(1, Math.min(10, reps | 0 || 3));
+    const lines = out.map((x) => ({ course: x.course, li: x.li, key: x.key, state: x.state }));
+    return lines.flatMap((x) => Array.from({ length: n }, (_, r) => (r === 0 ? { ...x, rep: 1, of: n } : { ...x, rep: r + 1, of: n, retry: true, state: 'learning' })));
   }
   // light shuffle inside each pair so the order is not predictable, without breaking the interleaving
   for (let i = out.length - 1; i > 0; i--) if (rand() < 0.25) { const j = Math.max(0, i - 1); [out[i], out[j]] = [out[j], out[i]]; }

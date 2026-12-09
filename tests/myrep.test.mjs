@@ -62,3 +62,26 @@ test('see: a pinned recapturer does not count (the pinned d5 pawn cannot take on
   assert.ok(see(fen, 'e4', 'b') <= 0, 'fxe4 loses a pawn once the recaptures are counted legally');
   assert.ok(new Chess(fen).fen());
 });
+
+test('myrep: you can add a single variation, switch one off, and drill chosen lines on repeat', () => {
+  R.addToRepertoire('vienna');
+  const course = R.repertoireCourses().find((c) => c.id === 'vienna');
+  const { keys } = R.keysOf(course);
+  const plan = R.activeLines(course);
+  const sub = course.lines.map((_, i) => i).find((i) => !plan.includes(i));
+  assert.equal(R.lineIsActive(course, sub), false);
+  R.setLineActive('vienna', sub, true);
+  assert.equal(R.lineIsActive(course, sub), true);
+  assert.equal(R.picksOf('vienna')[keys[sub]], true);
+  const off = plan[1];
+  R.setLineActive('vienna', off, false);
+  assert.equal(R.lineIsActive(course, off), false);
+  R.setLineActive('vienna', off, true);                            // back to the default: nothing stored
+  assert.equal(R.picksOf('vienna')[keys[off]], undefined);
+  const q = R.buildQueue({ mode: 'repeat', ids: ['vienna'], only: [keys[sub]], reps: 3, now: T0 });
+  assert.equal(q.length, 3);
+  assert.deepEqual(q.map((x) => x.rep), [1, 2, 3]);
+  assert.ok(!q[0].retry && q[1].retry && q[2].retry);           // only the first repetition counts for the schedule
+  R.setLineActive('vienna', sub, false);
+  R.removeFromRepertoire('vienna');
+});

@@ -8,6 +8,7 @@ import { legalTargetsFor, checkSquare, splitPgn, engineSafe, uciOf } from '../ch
 import { playerBar, moveList, evalChart, coachCard, classBadge, emptyState } from '../components.js';
 import { playForMove } from '../sound.js';
 import { trackPlan } from '../plan.js';
+import { gameTitle, sourceLabel, namesOf } from '../gamelog.js';
 import { isMobile } from '../gameui.js';
 import { parsePv, replayPv, normLines } from '../pvutil.js';
 import { suggestPanel } from '../suggest.js';
@@ -89,9 +90,9 @@ export default async function analyzePage(view, ctx) {
 }
 
 export function gameRow(g, onClick) {
-  const res = g.outcome === 'win' ? ['Win', 'good'] : g.outcome === 'loss' ? ['Loss', 'bad'] : g.outcome === 'draw' ? ['Draw', 'warn'] : [g.result || '*', ''];
-  const title = g.source === 'play' ? `vs ${g.oppName} (${g.oppElo})` : `${(g.headers && g.headers.White) || 'White'} – ${(g.headers && g.headers.Black) || 'Black'}`;
-  return h('button.card.click.flat', { onclick: onClick, style: { padding: '12px' } }, h('div.row.nowrapr', h('span.tag', { class: res[1] }, res[0]), h('div.grow', h('b', title), h('div.xs.muted', `${new Date(g.date).toLocaleDateString()} · ${g.moves || (g.sans || []).length} moves${g.review ? ` · ${Math.round(g.review.summary[g.color || 'w'].acc)}% acc` : ''}`)), icon('right', 16)));
+  const res = g.unfinished ? ['Unfinished', 'warn'] : g.outcome === 'win' ? ['Win', 'good'] : g.outcome === 'loss' ? ['Loss', 'bad'] : g.outcome === 'draw' ? ['Draw', 'warn'] : [g.result && g.result !== '*' ? g.result : 'Game', ''];
+  const acc = g.review && g.review.summary && g.review.summary[g.color === 'b' ? 'b' : 'w'];
+  return h('button.card.click.flat', { onclick: onClick, style: { padding: '12px' } }, h('div.row.nowrapr', h('span.tag', { class: res[1] }, res[0]), h('div.grow', h('b', gameTitle(g)), h('div.xs.muted', `${sourceLabel(g)} · ${new Date(g.date).toLocaleDateString()} · ${g.moves || (g.sans || []).length} moves${acc ? ` · ${Math.round(acc.acc)}% acc` : ''}`)), icon('right', 16)));
 }
 
 function makeRecord(parsed, text, side) {
@@ -136,11 +137,7 @@ function reviewScreen(view, ctx, record, toInput, setTeardown) {
   let variation = null; // {chess, fen, from}
   let liveToken = 0;
 
-  const names = (() => {
-    if (record.source === 'play') return record.color === 'w' ? [store.get().profile.name, record.oppName] : [record.oppName, store.get().profile.name];
-    const nm = (v, d) => (!v || v === '?' ? d : v);
-    return [nm(game.headers.White, 'White'), nm(game.headers.Black, 'Black')];
-  })();
+  const names = namesOf(record);
   const orient = record.color === 'b' ? 'b' : 'w';
 
   const root = h('div.page');

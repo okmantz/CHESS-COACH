@@ -5,7 +5,9 @@ import * as store from '../store.js';
 import { h, icon, progress, pageHead, toast } from '../ui.js';
 import { OPENINGS, courseById } from '../data/openings.js';
 import { repertoireDrill, MODE_INFO } from '../learn/repdrill.js';
-import { addToRepertoire, removeFromRepertoire, setScope, repertoireStatus, repertoireCourses, inRepertoire, nextAction, drillStreak, scopeOf, activeLines } from '../myrep.js';
+import { addToRepertoire, removeFromRepertoire, setScope, repertoireStatus, repertoireCourses, inRepertoire, nextAction, drillStreak, scopeOf, activeLines, keysOf, lineState, statOf, setLineActive, lineIsActive } from '../myrep.js';
+import { studyPlan, TIERS } from '../openingorder.js';
+import { parseLine } from '../data/openings.js';
 
 /** Popular choices, one tap to add. */
 const QUICK = ['vienna', 'dragon', 'kings-indian', 'italian', 'ruy-lopez', 'sicilian', 'queens-gambit', 'london', 'caro-kann', 'french', 'english', 'scotch'];
@@ -15,12 +17,15 @@ export default async function repertoirePage(view, ctx) {
   const root = h('div.page.rep-page');
   view.replaceChildren(root);
   let teardown = () => {};
+  const openPickers = new Set();     // openings whose line list is expanded (kept across redraws)
 
   if (sub === 'drill') {
     const ids = ctx.query.c ? ctx.query.c.split(',').filter((id) => courseById(id)) : null;
     const mode = ctx.query.mode || 'due';
-    const again = (m) => ctx.navigate(`#/repertoire/drill?mode=${m || mode}${ids ? `&c=${ids.join(',')}` : ''}`);
-    teardown = repertoireDrill(root, ctx, { mode, ids, back: () => ctx.navigate('#/repertoire'), again });
+    const only = ctx.query.line ? ctx.query.line.split(',').filter(Boolean) : null;
+    const reps = Math.max(1, Math.min(10, parseInt(ctx.query.reps, 10) || 3));
+    const again = (m) => ctx.navigate(`#/repertoire/drill?mode=${m || mode}${ids ? `&c=${ids.join(',')}` : ''}${only ? `&line=${only.join(',')}` : ''}${mode === 'repeat' || only ? `&reps=${reps}` : ''}`);
+    teardown = repertoireDrill(root, ctx, { mode, ids, only, reps, back: () => ctx.navigate('#/repertoire'), again });
     return () => teardown();
   }
   draw();
@@ -49,7 +54,7 @@ export default async function repertoirePage(view, ctx) {
       h('div.mt-s', progress(st.strength, { height: 6 })),
       h('div.small.muted.mt-s', next.text + (sd.today ? ` · ${sd.today} drilled today` : '')),
       h('a.btn.primary.big.block.mt', { href: next.href }, icon('zap', 18), next.cta),
-      h('div.chip-row.mt-s', mode('new', 'New lines', 'sparkle', st.new), mode('weak', 'Weak spots', 'target'), mode('surprise', 'Surprise me', 'swords'), mode('all', 'Everything', 'repeat')));
+      h('div.chip-row.mt-s', mode('new', 'New lines', 'sparkle', st.new), mode('weak', 'Weak spots', 'target'), mode('repeat', 'On repeat', 'repeat'), mode('surprise', 'Surprise me', 'swords'), mode('all', 'Everything', 'list')));
   }
 
   function intro() {
@@ -86,7 +91,35 @@ export default async function repertoirePage(view, ctx) {
       h('div.row.between.mt-s', h('div.row.tight', ...bits, h('span.xs.muted', `${x.known}/${x.total} known`)), scopeBtn),
       h('div.row.mt-s',
         h('a.btn.primary.small.grow', { href: `#/repertoire/drill?mode=${x.due || x.new ? 'due' : 'surprise'}&c=${c.id}` }, icon('zap', 15), x.due ? `Drill ${x.due} due` : x.new ? 'Learn & drill' : 'Surprise me'),
-        h('a.btn.small', { href: `#/learn/openings/${c.id}` }, icon('book', 15), 'Study')));
+        h('a.btn.small', { href: `#/repertoire/drill?mode=repeat&c=${c.id}&reps=3`, title: 'Play each line three times in a row' }, icon('repeat', 15), 'On repeat'),
+        h('a.btn.small', { href: `#/learn/openings/${c.id}` }, icon('book', 15), 'Study')),
+      linePicker(c));
+  }
+
+  /* ---------------------------------------------------------------- choose which variations you drill */
+  function linePicker(c) {
+    const plan = studyPlan(c), { keys } = keysOf(c);
+    const active = new Set(activeLines(c));
+    const tierName = (i) => (TIERS[plan.tierOf(i) - 1] || {}).name || '';
+    const stateTag = (i) => {
+      const st = lineState(c.id, keys[i]), t = statOf(c.id, keys[i]);
+      return st === 'new' ? h('span.tag', 'new') : st === 'due' ? h('span.tag.warn', 'due') : st === 'known' ? h('span.tag.good', 'known') : h('span.tag', `box ${t ? t.box : 0}`);
+    };
+    const row = (i) => {
+      const l = c.lines[i], on = active.has(i);
+      const star = h('button.icon-btn.sm.line-pick', { 'aria-pressed': String(on), 'aria-label': on ? `Remove ${l.name} from my repertoire` : `Add ${l.name} to my repertoire`, title: on ? 'In my repertoire: tap to remove' : 'Add to my repertoire',
+        onclick: () => { setLineActive(c.id, i, !on); openPickers.add(c.id); draw(); } }, icon(on ? 'star' : 'plus', 16));
+      return h('div.pick-row', { class: on ? 'on' : '' }, star,
+        h('div.grow', h('b.small', l.name), h('div.xs.muted.clamp2', parseLine(l.moves).slice(0, 12).map((x) => x.san).join(' '))),
+        stateTag(i),
+        h('a.chip', { href: `#/repertoire/drill?mode=repeat&c=${c.id}&line=${keys[i]}&reps=3`, title: 'Drill this line three times in a row' }, icon('repeat', 12), 'Drill'));
+    };
+    const groups = TIERS.map((t, k) => ({ t, items: plan.tiers[k] })).filter((g) => g.items.length);
+    const det = h('details.rep-lines', { open: openPickers.has(c.id), ontoggle: (e) => { if (e.target.open) openPickers.add(c.id); else openPickers.delete(c.id); } },
+      h('summary', h('b', 'Choose lines'), h('span.xs.muted', ` ${active.size} of ${c.lines.length} in your repertoire`)),
+      h('p.xs.muted.mt-s', 'Tap + to add any variation to your repertoire, the star to take it out. Your picks are drilled together with the main and key lines.'),
+      ...groups.map((g) => h('div.mt-s', h('div.xs.faint', g.t.name), h('div.col', g.items.map(row)))));
+    return det;
   }
 
   /* ---------------------------------------------------------------- add openings */

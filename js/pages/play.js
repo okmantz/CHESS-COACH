@@ -16,6 +16,7 @@ import { buildPgn, START_FEN, evalToCp } from '../analysis.js';
 import { makeHint } from '../coach.js';
 import { play as sfx, playForMove } from '../sound.js';
 import { trackPlan } from '../plan.js';
+import { createRecorder } from '../gamelog.js';
 import { crownsFor, recordCrowns, crownBanner } from '../crowns.js';
 import { describePlayed } from '../visual.js';
 import { legend as visLegend } from '../whyui.js';
@@ -128,6 +129,9 @@ function gameView(view, ctx, cfg, resume, back, rematch) {
   const L = levelByN(st.level);
   const tc = TCS.find((t) => t.id === st.tc) || TCS[0];
   const me = st.color, bot = me === 'w' ? 'b' : 'w';
+  // every game is kept in My games from its second move on, so leaving or reloading never loses it
+  const rec = createRecorder({ id: st.gameId, source: 'play', color: me, opp: `${L.who} · ${L.name}`, oppElo: L.elo, level: st.level, startFen: START_FEN, extra: { tc: tc.id } });
+  st.gameId = rec.id;
   const chess = new Chess();
   for (const san of st.sans) chess.move(san);
   const clocks = st.clocks || { w: tc.ms, b: tc.ms };
@@ -176,6 +180,7 @@ function gameView(view, ctx, cfg, resume, back, rematch) {
   function persist() {
     if (over) { localStorage.removeItem(LIVE_KEY); return; }
     try { localStorage.setItem(LIVE_KEY, JSON.stringify({ ...st, sans: chess.history(), ucis: chess.history({ verbose: true }).map(uciOf), clocks })); } catch (e) { /* ignore */ }
+    rec.sync(chess.history(), { rated: false, tc: tc.id });
   }
 
   function renderMoves() {
@@ -386,7 +391,7 @@ function gameView(view, ctx, cfg, resume, back, rematch) {
     const hintsUsed = st.hintFens.length, takebacks = st.undone || 0;
     const crowns = crownsFor({ outcome, hints: hintsUsed, takebacks });
     recordCrowns(L.n, crowns);
-    const id = store.saveGame({ source: 'play', color: me, result, outcome, reason, sans, pgn, level: st.level, oppElo: L.elo, oppName: `${L.who} · ${L.name}`, tc: tc.id, rated, ratingDelta: Math.round(delta), ratingAfter: Math.round(newR), helped: st.helped, hints: hintsUsed, takebacks, crowns, startFen: START_FEN, moves: sans.length });
+    const id = rec.finish(sans, { result, outcome, reason, pgn, tc: tc.id, rated, ratingDelta: Math.round(delta), ratingAfter: Math.round(newR), helped: st.helped, hints: hintsUsed, takebacks, crowns });
     store.logActivity('games'); localStorage.removeItem(LIVE_KEY);
     trackPlan({ kind: 'play' });
     sfx(outcome === 'win' ? 'win' : 'end');
