@@ -10,6 +10,7 @@ import { courseProgress, lineStats } from './opening.js';
 import { recommendOpenings } from '../journey.js';
 import { repertoireMap } from './repertoiremap.js';
 import { studyPlan } from '../openingorder.js';
+import { inRepertoire, addToRepertoire, removeFromRepertoire, repertoireStatus } from '../myrep.js';
 
 /** How many plies of the course's first line to play to reach the picture that shows its character. */
 const SETUP_PLY = {
@@ -45,11 +46,28 @@ function saveView(f) { store.update((s) => { s.settings.openingsView = { side: f
 export function openingHub({ crumb, searchInput }) {
   const f = view();
   const list = h('div'), recBox = h('div');
-  const sideSeg = h('div.seg.seg-fill'), levelRow = h('div.chip-row'), sortRow = h('div.chip-row'), viewSeg = h('div.seg.seg-fill');
+  const sideSeg = h('div.seg.seg-fill'), levelRow = h('div.mini-wrap'), sortRow = h('div.mini-wrap'), viewSeg = h('div.seg.seg-fill');
   const rating = store.get().rating.value || 600;
   const myLevel = rating < 1000 ? 'Beginner' : rating < 1500 ? 'Intermediate' : 'Advanced';
 
-  const buttons = (c) => h('div.row.tight.mt-s', ...[['Learn', ''], ['Explore', '?start=explore'], ['Quiz me', '?start=quiz']].map(([l, q]) => h('a.chip', { href: `#/learn/openings/${c.id}${q}`, onclick: (e) => e.stopPropagation() }, l)));
+  /** The "In my repertoire" toggle: changes in place, so the list does not jump. */
+  const repChip = (c) => {
+    const b = h('button.chip.rep-toggle', { type: 'button', onclick: (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (inRepertoire(c.id)) removeFromRepertoire(c.id); else addToRepertoire(c.id);
+      paint();
+    } });
+    const paint = () => { const on = inRepertoire(c.id); b.classList.toggle('on', on); b.textContent = on ? '✓ In my repertoire' : '+ My repertoire'; b.setAttribute('aria-pressed', on ? 'true' : 'false'); };
+    paint();
+    return b;
+  };
+  const buttons = (c) => h('div.row.tight.mt-s', ...[['Learn', ''], ['Explore', '?start=explore'], ['Quiz me', '?start=quiz']].map(([l, q]) => h('a.chip', { href: `#/learn/openings/${c.id}${q}`, onclick: (e) => e.stopPropagation() }, l)), repChip(c));
+  const repBanner = () => {
+    const st = repertoireStatus();
+    return h('a.card.click.rep-banner', { href: '#/repertoire' }, h('div.row.nowrapr', h('div.course-icon', '🎯'),
+      h('div.grow', h('b', 'My repertoire'), h('div.xs.muted', st.list.length ? `${st.list.length} opening${st.list.length === 1 ? '' : 's'} · ${st.due} due · ${st.new} new` : 'Pick the openings you play and drill them')),
+      st.list.length && st.due ? h('span.tag.warn', `${st.due} due`) : icon('right', 16)));
+  };
   const card = (c, { compact = false } = {}) => {
     const p = courseProgress(c), started = c.lines.some((_, i) => lineStats(c.id, i).n > 0);
     return h('a.card.click.opening-card.with-thumb', { href: `#/learn/openings/${c.id}` },
@@ -76,8 +94,10 @@ export function openingHub({ crumb, searchInput }) {
     viewSeg.replaceChildren(...[['list', 'All openings'], ['map', 'Repertoire map']].map(([k, l]) => h('button', { class: k === f.view ? 'active' : '', onclick: () => { f.view = k; saveView(f); draw(); } }, l)));
     sideSeg.replaceChildren(...SIDES.map(([k, l]) => { const n = OPENINGS.filter((c) => k === 'all' || c.side === k).length; return h('button', { class: k === f.side ? 'active' : '', onclick: () => { f.side = k; saveView(f); draw(); } }, `${l} · ${n}`); }));
     levelRow.style.display = sortRow.style.display = f.view === 'map' ? 'none' : '';
-    levelRow.replaceChildren(...['all', 'Beginner', 'Intermediate', 'Advanced'].map((k) => h('button.learn-chip', { class: k === f.level ? 'active' : '', onclick: () => { f.level = k; saveView(f); draw(); } }, k === 'all' ? 'Any level' : k)));
-    sortRow.replaceChildren(h('span.xs.muted', 'Sort:'), ...SORTS.map(([k, l]) => h('button.learn-chip', { class: k === f.sort ? 'active' : '', onclick: () => { f.sort = k; saveView(f); draw(); } }, l)));
+    const sel = (label, value, opts, on) => h('label.mini-select', h('span.xs.muted', label),
+      h('select', { onchange: (e) => on(e.target.value) }, opts.map(([k, l]) => h('option', { value: k, selected: k === value }, l))));
+    levelRow.replaceChildren(sel('Level', f.level, [['all', 'Any'], ['Beginner', 'Beginner'], ['Intermediate', 'Intermediate'], ['Advanced', 'Advanced']], (v) => { f.level = v; saveView(f); draw(); }));
+    sortRow.replaceChildren(sel('Sort', f.sort, SORTS, (v) => { f.sort = v; saveView(f); draw(); }));
     if (f.view === 'map') { recBox.replaceChildren(); list.replaceChildren(repertoireMap({ side: f.side })); return; }
     const q = f.q.trim().toLowerCase();
     const match = (c) => (f.side === 'all' || c.side === f.side) && (f.level === 'all' || c.level === f.level) && (!q || `${c.name} ${c.tagline} ${c.lines.map((l) => l.name).join(' ')}`.toLowerCase().includes(q));
@@ -93,5 +113,6 @@ export function openingHub({ crumb, searchInput }) {
   };
   draw();
   return h('div', crumb('Openings', `${OPENINGS.length} openings`, OPENINGS.reduce((a, c) => a + courseProgress(c), 0) / OPENINGS.length),
-    h('div.filters', viewSeg, searchInput('Search openings — Sicilian, Italian, d4…', (v) => { f.q = v; if (f.view === 'map' && v.trim()) { f.view = 'list'; saveView(f); } draw(); }), sideSeg, levelRow, sortRow), recBox, list);
+    repBanner(),
+    h('div.filters', viewSeg, searchInput('Search openings — Sicilian, Italian, d4…', (v) => { f.q = v; if (f.view === 'map' && v.trim()) { f.view = 'list'; saveView(f); } draw(); }), sideSeg, h('div.mini-row', levelRow, sortRow)), recBox, list);
 }

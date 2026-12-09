@@ -22,6 +22,7 @@ import { whyShort as positionalWhy } from '../ideas.js';
 import { sanOf } from '../coach.js';
 import { explorer } from './explorer.js';
 import { studyPlan, TIERS } from '../openingorder.js';
+import { inRepertoire, addToRepertoire, removeFromRepertoire } from '../myrep.js';
 
 export const lineStats = (courseId, li) => (store.get().lessons.openings[courseId] || { lines: {} }).lines[li] || { n: 0, ok: 0 };
 export function courseProgress(course) {
@@ -43,12 +44,22 @@ export function openingCourse(root, ctx, course, back) {
   const body = h('div');
   const mastery = (li) => { const s = lineStats(course.id, li); return h('span.mastery', [1, 2, 3].map((k) => h('i', { class: s.ok >= k ? 'on' : '' }))); };
 
+  /** Add or remove this opening from "My repertoire" (changes in place). */
+  function repBar() {
+    const btn = h('button.btn.small', { type: 'button', onclick: () => { if (inRepertoire(course.id)) removeFromRepertoire(course.id); else addToRepertoire(course.id); paint(); } });
+    const go = h('a.btn.small.primary', { href: `#/repertoire/drill?mode=due&c=${course.id}` }, icon('zap', 15), 'Drill it');
+    const paint = () => { const on = inRepertoire(course.id); btn.replaceChildren(icon(on ? 'check' : 'plus', 15), on ? 'In my repertoire' : 'Add to my repertoire'); btn.classList.toggle('primary', !on); go.style.display = on ? '' : 'none'; };
+    paint();
+    return h('div.row.tight.mb', btn, go, h('a.btn.small', { href: '#/repertoire' }, 'My repertoire'));
+  }
+
   function draw() {
     teardown(); teardown = () => {};
     const p = courseProgress(course);
     head.replaceChildren(
       h('button.back', { onclick: back }, icon('left', 16), 'Openings'),
       h('div.row.nowrapr.mb', h('div.course-icon', course.icon), h('div.grow', h('h2', { style: { margin: 0 } }, course.name), h('div.small.muted', course.tagline)), h('span.tag', course.side === 'w' ? 'As White' : 'As Black')),
+      repBar(),
       h('div.card.flat.mb', h('div.row.between', h('b', 'Key ideas'), h('span.xs.muted', `${Math.round(p * 100)}% learned`)), h('ul.ex-list.small', { style: { margin: '6px 0 0', paddingLeft: '18px' } }, course.ideas.map((i) => h('li', i))), h('div.mt', progress(p, { height: 6 }))));
     body.replaceChildren(mapNote(), course.deep ? deepGuide() : null, startCard(), variationList());
   }
