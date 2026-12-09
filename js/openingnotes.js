@@ -18,7 +18,7 @@ const advanced = (c, from, to) => (c === 'w' ? rankOf(to) > rankOf(from) : rankO
 const LONG = ['a1', 'b2', 'c3', 'd4', 'e5', 'f6', 'g7', 'h8', 'a8', 'b7', 'c6', 'd5', 'e4', 'f3', 'g2', 'h1'];
 
 /** Enemy pieces newly attacked by the move, and whether each attack is a real threat (static exchange). */
-function newAttacks(before, after, mover, fenAfter) {
+function newAttacks(before, after, mover, fenAfter, to = null) {
   const out = [];
   for (const p of pieceList(after)) {
     if (p.color === mover || p.type === 'k') continue;
@@ -27,7 +27,7 @@ function newAttacks(before, after, mover, fenAfter) {
     if (atA.length <= atB) continue;
     let gain = 0;
     try { gain = see(fenAfter.replace(/ [wb] /, ` ${mover} `), p.square, mover); } catch (e) { gain = 0; }
-    out.push({ sq: p.square, type: p.type, gain, real: gain > 0 });
+    out.push({ sq: p.square, type: p.type, gain, real: gain > 0, direct: !to || atA.includes(to) });
   }
   return out.sort((x, y) => VAL[y.type] - VAL[x.type]);
 }
@@ -73,7 +73,8 @@ function genericIdea(before, after, mv) {
   if (mv.piece === 'p' && mv.from === (m === 'w' ? 'h2' : 'h7') && mv.to === (m === 'w' ? 'h3' : 'h6')) {
     const bishopHome = at(m === 'w' ? 'c8' : 'c1', 'b', e);
     const knight = at(m === 'w' ? 'f3' : 'f6', 'n', m);
-    if (bishopHome && knight) return `A useful waiting move: it takes ${m === 'w' ? 'g4' : 'g5'} away from the enemy bishop, so ${m === 'w' ? '...Bg4' : 'Bg5'} can no longer pin the knight, and it gives the king a flight square.`;
+    const g = m === 'w' ? 'g4' : 'g5';
+    if (bishopHome && knight && before.attackers(g, e).includes(m === 'w' ? 'c8' : 'c1')) return `A useful waiting move: it takes ${m === 'w' ? 'g4' : 'g5'} away from the enemy bishop, so ${m === 'w' ? '...Bg4' : 'Bg5'} can no longer pin the knight, and it gives the king a flight square.`;
   }
   if (mv.piece === 'p' && mv.from === (m === 'w' ? 'a2' : 'a7') && mv.to === (m === 'w' ? 'a3' : 'a6')) {
     const wb = m === 'w' ? 'b4' : 'b5';
@@ -83,7 +84,7 @@ function genericIdea(before, after, mv) {
   if (san === 'c6' && m === 'b' && at('d7', 'p', 'b')) return 'Prepares ...d5 and gives the queen the c7 square.';
   if ((san === 'Re1' || san === 'Rfe1' || san === 'Rae1') && m === 'w') {
     const bits = [];
-    if (hasPawnAfter('e4', 'w')) bits.push('defending the e4 pawn');
+    if (hasPawnAfter('e4', 'w') && after.attackers('e4', 'w').includes(mv.to)) bits.push('defending the e4 pawn');
     const later = [];
     if (!hasPawnAfter('d4', 'w') && (hasPawnAfter('d2', 'w') || hasPawnAfter('d3', 'w'))) later.push('d4');
     if (hasPawnAfter('e4', 'w') && !after.get('e5')) later.push('e5');
@@ -92,7 +93,7 @@ function genericIdea(before, after, mv) {
   }
   if ((san === 'Re8' || san === 'Rfe8' || san === 'Rae8') && m === 'b') {
     const bits = [];
-    if (hasPawnAfter('e5', 'b')) bits.push('backing up the e5 pawn');
+    if (hasPawnAfter('e5', 'b') && after.attackers('e5', 'b').includes(mv.to)) bits.push('backing up the e5 pawn');
     const later = [];
     if (!hasPawnAfter('d5', 'b') && (hasPawnAfter('d7', 'b') || hasPawnAfter('d6', 'b'))) later.push('...d5');
     if (hasPawnAfter('e5', 'b') && !after.get('e4')) later.push('...e4');
@@ -123,8 +124,10 @@ export function describeMove(before, mv, { curated = null, tactic = null } = {})
   const fenAfter = after.fen();
   const piece = mv.piece, to = mv.to, from = mv.from;
   if (after.isCheckmate()) return `Checkmate! ${curated || ''}`.trim();
-  const att = newAttacks(before, after, mover, fenAfter);
+  const allAtt = newAttacks(before, after, mover, fenAfter, mv.to);
+  const att = allAtt.filter((x) => x.direct);   // only what the moved piece itself now attacks
   const real = att.filter((x) => x.real);
+  const uncovered = allAtt.find((x) => !x.direct && x.real);
   const pins = pinsFrom(after, to, mover);
   const centre = ['d4', 'e4', 'd5', 'e5'].filter((c) => after.attackers(c, mover).includes(to) && !before.attackers(c, mover).includes(from));
   const check = after.inCheck();
@@ -139,6 +142,7 @@ export function describeMove(before, mv, { curated = null, tactic = null } = {})
     let net = 0; try { net = see(before.fen(), to, mover, { from }); } catch (e) { net = 0; }
     if (mv.flags.includes('e')) head = 'Captures en passant.';
     else if (!recapture) head = `Captures the ${victim} on ${to}, and it cannot be recaptured.`;
+    else if (mv.promotion) head = `Captures the ${victim} on ${to} and promotes to a ${NAME[mv.promotion]}.`;
     else if (net > 0) head = `Captures the ${victim} on ${to} and comes out ahead in the exchanges that follow.`;
     else if (VAL[mv.captured] === VAL[piece] || (piece !== 'p' && VAL[mv.captured] === 3 && VAL[piece] === 3)) head = `Trades the ${NAME[piece]} for the ${victim} on ${to}.`;
     else if (piece === 'p') head = `The pawn takes the ${victim} on ${to}${mv.captured === 'p' ? ', opening a file' : ''}.`;
@@ -153,8 +157,8 @@ export function describeMove(before, mv, { curated = null, tactic = null } = {})
     else if (hitPawn) head = `A pawn break: it challenges the pawn on ${hitPawn.square} and fights for the centre.`;
     else if (['d4', 'e4', 'd5', 'e5'].includes(to)) head = `Claims the centre with the ${f}-pawn.`;
     else if (supports.length) head = `Supports the pawn on ${supports[0].square}.`;
-    else if ((f === 'e' || f === 'd') && from === f + (mover === 'w' ? '2' : '7')) head = `Opens the diagonal for the ${f === 'e' ? 'f' : 'c'}${homeRank(mover)} bishop${f === 'd' ? ' and the queen' : ''}.`;
-    else if (f === 'g' && from[1] === (mover === 'w' ? '2' : '7') && ['g3', 'g6'].includes(to)) head = `Prepares the fianchetto: the bishop will take the long diagonal.`;
+    else if ((f === 'e' || f === 'd') && from === f + (mover === 'w' ? '2' : '7') && (() => { const b = before.get((f === 'e' ? 'f' : 'c') + homeRank(mover)); return !!b && b.type === 'b' && b.color === mover; })()) head = `Opens the diagonal for the ${f === 'e' ? 'f' : 'c'}${homeRank(mover)} bishop${f === 'd' ? ' and the queen' : ''}.`;
+    else if (f === 'g' && from[1] === (mover === 'w' ? '2' : '7') && ['g3', 'g6'].includes(to) && (() => { const b = before.get('f' + homeRank(mover)); return !!b && b.type === 'b' && b.color === mover; })()) head = `Prepares the fianchetto: the bishop will take the long diagonal.`;
     else if (['a', 'b', 'c'].includes(f) && advanced(mover, from, to)) head = `Gains queenside space with the ${f}-pawn.`;
     else if (['f', 'g', 'h'].includes(f) && advanced(mover, from, to)) head = `Advances the ${f}-pawn, gaining kingside space.`;
     else head = `Plays the ${f}-pawn to ${to}.`;
@@ -180,6 +184,7 @@ export function describeMove(before, mv, { curated = null, tactic = null } = {})
   if (pins.length) { const p = pins[0]; extra.push(`It pins the ${NAME[p.pinned.type]} on ${p.pinned.sq} ${p.absolute ? 'to the king' : `against the ${NAME[p.behind.type]}`}.`); }
   else if (real.length && !head.includes(real[0].sq)) extra.push(`It threatens to win the ${NAME[real[0].type]} on ${real[0].sq}.`);
   if (weakPoint(after, mover, to) && !head.includes('f7') && !head.includes('f2')) extra.push(`It aims at ${mover === 'w' ? 'f7' : 'f2'}, which only the king defends.`);
+  if (uncovered && !head.includes(uncovered.sq)) extra.push(`It also uncovers an attack on the ${NAME[uncovered.type]} on ${uncovered.sq}.`);
   if (check) extra.push('It gives check.');
   const gen = curated ? null : genericIdea(before, after, mv);
 

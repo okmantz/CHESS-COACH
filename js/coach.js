@@ -141,6 +141,7 @@ export function taskLabel(t) {
   if (t.kind === 'puzzles') return `Solve ${t.n || 5} ${th} puzzles`;
   if (t.kind === 'mistakes') return `Replay ${t.n || 5} of your own ${TAGS[t.tag] ? TAGS[t.tag].label.toLowerCase() : ''} mistakes`;
   if (t.kind === 'lesson') return `Study: ${LESSON_TITLES[t.track + ':' + t.id] || t.id}`;
+  if (t.kind === 'rep') return `Drill ${t.n || 5} lines of your repertoire`;
   return 'Practice';
 }
 export const THEME_LABELS = {

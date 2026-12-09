@@ -45,22 +45,22 @@ export function lineStepper({ idx, len, onStep }) {
 }
 
 /**
- * On a phone the board is pinned at the top, so a comment that appears underneath it can end up hidden behind the board
- * (or below the bottom bar). Scroll just enough to bring it into the free area. Does nothing on desktop.
+ * Phones: the board screens keep the board fixed and let only the coach panel scroll (css/stable.css). A new comment is
+ * brought into view INSIDE that panel, instantly and only if it is not already visible, so the board never moves.
+ * Does nothing on desktop, where the panel sits next to the board.
  */
-export function revealBelow(node, { boardSel = '.board-col', gap = 8 } = {}) {
+export function revealBelow(node) {
   if (!isPhone() || !node || typeof requestAnimationFrame !== 'function') return;
   requestAnimationFrame(() => {
     try {
-      const bc = document.querySelector(boardSel);
-      const edge = bc ? bc.getBoundingClientRect().bottom : 0;
-      const bottomBar = document.querySelector('.learn-actions');
-      const vh = window.innerHeight || document.documentElement.clientHeight;
-      const floor = bottomBar ? bottomBar.getBoundingClientRect().top : vh - 70;
-      const r = node.getBoundingClientRect();
+      const sc = node.closest('.side-col');
+      if (!sc || sc.scrollHeight <= sc.clientHeight + 1) return;
+      const bar = sc.querySelector('.learn-actions');
+      const sr = sc.getBoundingClientRect(), r = node.getBoundingClientRect();
       if (!r.height) return;
-      if (r.top < edge) window.scrollTo({ top: Math.max(0, window.scrollY + r.top - edge - gap), behavior: 'smooth' });
-      else if (r.bottom > floor && r.top > edge + 40) window.scrollTo({ top: window.scrollY + Math.min(r.bottom - floor + gap, r.top - edge - gap), behavior: 'smooth' });
+      const floor = (bar ? bar.getBoundingClientRect().top : sr.bottom) - 6;
+      if (r.top < sr.top + 4) sc.scrollTop += r.top - sr.top - 6;
+      else if (r.bottom > floor) sc.scrollTop += Math.min(r.bottom - floor + 6, r.top - sr.top - 6);
     } catch (e) { /* ignore */ }
   });
 }

@@ -16,13 +16,24 @@ export const LEVELS = [
   { n: 10, elo: 2600, name: 'Grandmaster', who: 'Viktor', color: '#f5c451', avatar: 'bot-10', blurb: 'Plays like a grandmaster: relentless and almost flawless.', uci: 2600, ms: 1200 },
 ];
 
+/** "Ease" lets a player spar with the same opponent a little weaker (0 = full strength). Elo handicap per step. */
+export const EASE = [
+  { id: 0, name: 'Full strength', short: 'Full', cut: 0 },
+  { id: 1, name: 'Eased (-150)', short: '-150', cut: 150 },
+  { id: 2, name: 'Gentle (-300)', short: '-300', cut: 300 },
+];
+export const easedElo = (levelN, ease = 0) => levelByN(levelN).elo - (EASE[ease] ? EASE[ease].cut : 0);
+
 export const levelByN = (n) => LEVELS[Math.max(1, Math.min(10, n)) - 1];
 
 const wpRaw = (l) => (l.mate != null ? (l.mate > 0 ? 100 : 0) : 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * Math.max(-1500, Math.min(1500, l.cp)))) - 1));
 
 /** Choose a move for `level`. `clock` = {ms, inc} optional (bot's remaining time). Returns {uci, eval(white), lines}. */
-export async function botMove(engine, fen, levelN, { clock, rand = Math.random } = {}) {
-  const L = levelByN(levelN);
+export async function botMove(engine, fen, levelN, { clock, rand = Math.random, ease = 0 } = {}) {
+  const base = levelByN(levelN);
+  const cut = EASE[ease] ? EASE[ease].cut : 0;
+  // weaker sparring: UCI levels drop their Elo; the human-like levels make more slips and pick less sharply
+  const L = !cut ? base : base.uci ? { ...base, uci: Math.max(1320, base.uci - cut) } : { ...base, rnd: (base.rnd || 0) + ease * 0.04, T: base.T * (1 + ease * 0.6) };
   const turn = fen.split(' ')[1];
   const white = (l) => (l.mate != null ? { mate: turn === 'w' ? l.mate : -l.mate } : { cp: turn === 'w' ? l.cp : -l.cp });
   if (L.uci) {

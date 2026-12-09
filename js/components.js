@@ -141,6 +141,7 @@ export function runTask(t) {
   if (t.kind === 'puzzles') navigate(`#/train/puzzles?theme=${t.theme}&n=${t.n || 5}`);
   else if (t.kind === 'mistakes') navigate(`#/train/mistakes${t.tag ? '?tag=' + t.tag : ''}`);
   else if (t.kind === 'lesson') navigate(`#/learn/${t.track}/${t.id}`);
+  else if (t.kind === 'rep') navigate('#/repertoire/drill?mode=due');
   else navigate('#/play');
 }
 

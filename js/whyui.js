@@ -13,7 +13,11 @@ export function keepAnchor(el, fn) {
   const top0 = el.getBoundingClientRect().top;
   const out = fn();
   const d = el.getBoundingClientRect().top - top0;
-  if (Math.abs(d) > 0.5) window.scrollBy(0, d);
+  if (Math.abs(d) > 0.5) {
+    // board screens scroll inside their coach panel (css/stable.css); everything else scrolls the page
+    const sc = el.closest('.side-col');
+    if (sc && sc.scrollHeight > sc.clientHeight && document.body.matches('.in-learn, .in-review, .in-game')) sc.scrollTop += d; else window.scrollBy(0, d);
+  }
   return out;
 }
 
@@ -84,7 +88,8 @@ export function nudgeIntoView(node) {
     try {
       const r = node.getBoundingClientRect();
       const vh = window.innerHeight || document.documentElement.clientHeight;
-      if (r.top > vh - 90) window.scrollBy({ top: r.top - (vh - 190), behavior: 'smooth' });
+      if (document.body.matches('.in-learn, .in-review, .in-game')) return;   // the board screens never scroll the page
+      if (r.top > vh - 90) window.scrollBy({ top: r.top - (vh - 190) });
     } catch (e) { /* ignore */ }
   });
 }

@@ -40,6 +40,24 @@ function firstCapturers(fen, square, by) {
   return base.attackers(square, by).map((s) => ({ from: s, type: base.get(s).type }));
 }
 
+/** True when `side`'s piece on `from` may capture on `square` without exposing its own king (pins, checks, king walking into fire). */
+function captureIsLegal(board, from, square, side) {
+  const mover = board.get(from);
+  const victim = board.get(square);
+  if (!mover) return false;
+  let kingSq = null;
+  for (const row of board.board()) for (const q of row) if (q && q.type === 'k' && q.color === side) kingSq = q.square;
+  if (!kingSq) return true;
+  board.remove(from);
+  if (victim) board.remove(square);
+  board.put({ type: mover.type, color: mover.color }, square);
+  const safe = !board.isAttacked(mover.type === 'k' ? square : kingSq, opp(side));
+  board.remove(square);
+  board.put(mover, from);
+  if (victim) board.put(victim, square);
+  return !!safe;
+}
+
 /**
  * Net material (in pawns) that `by` wins by capturing the piece on `square`, with both sides recapturing optimally and
  * stopping whenever continuing would lose material. Positive = a real threat; 0 or negative = capturing does not pay.
@@ -60,7 +78,7 @@ export function see(fen, square, by, { from = null } = {}) {
   let side = opp(by);
   let d = 0;
   for (let guard = 0; guard < 32; guard++) {
-    const atts = board.attackers(square, side);
+    const atts = board.attackers(square, side).filter((a) => captureIsLegal(board, a, square, side));
     if (!atts.length) break;
     let best = null;
     for (const s of atts) { const t = V[board.get(s).type]; if (!best || t < best.v) best = { s, v: t }; }

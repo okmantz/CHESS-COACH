@@ -2,6 +2,7 @@
 import * as store from './store.js';
 import { weaknessProfile, buildPlan } from './coach.js';
 import './lessons.js';
+import { repertoireStatus } from './myrep.js';
 
 export function currentProfile() { const s = store.get(); return weaknessProfile(s.mistakes, s.games); }
 
@@ -11,6 +12,11 @@ export function ensureTodayPlan(force = false) {
   if (!force && s.plan.date === day && s.plan.items.length) return s.plan;
   const prof = currentProfile();
   const items = buildPlan(prof, s.puzzles.themes, s.lessons).map((t) => ({ ...t, n: t.n || 1, progress: 0, done: false }));
+  // the openings you play come first when something is due: it is the cheapest, fastest thing to keep sharp
+  try {
+    const rep = repertoireStatus(), n = Math.min(5, rep.due + Math.min(rep.new, 2));
+    if (rep.list.length && n > 0) items.unshift({ kind: 'rep', n, label: `Drill ${n} line${n === 1 ? '' : 's'} of your repertoire`, why: rep.due ? `${rep.due} variation${rep.due === 1 ? ' is' : 's are'} due for review` : 'New lines are waiting', progress: 0, done: false });
+  } catch (e) { /* the repertoire never blocks the plan */ }
   store.update((st) => { st.plan.date = day; st.plan.items = items; });
   return store.get().plan;
 }

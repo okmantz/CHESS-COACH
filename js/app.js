@@ -14,6 +14,7 @@ const NAV = [
   { id: 'train', label: 'Train', icon: 'zap', hash: '#/train' },
   { id: 'coach', label: 'Coach', icon: 'target', hash: '#/coach' },
 ];
+const REP_NAV = { id: 'repertoire', label: 'My repertoire', icon: 'book', hash: '#/repertoire' };
 const SIDE_EXTRA = [
   { id: 'home', label: 'Home', icon: 'home', hash: '#/' },
   { id: 'path', label: 'My path', icon: 'target', hash: '#/path' },
@@ -23,6 +24,7 @@ const SIDE_EXTRA = [
 const ROUTES = [
   [/^\/?$/, 'home'], [/^\/play$/, 'play'], [/^\/analyze$/, 'analyze'], [/^\/learn(?:\/([a-z]+))?(?:\/([\w-]+))?$/, 'learn'],
   [/^\/train(?:\/([a-z]+))?$/, 'train'], [/^\/coach$/, 'coach'], [/^\/coach-play$/, 'coachplay'], [/^\/two-player$/, 'twoplayer'], [/^\/games$/, 'games'], [/^\/profile$/, 'profile'], [/^\/path$/, 'path'],
+  [/^\/repertoire(?:\/([a-z]+))?$/, 'repertoire'],
 ];
 
 export const app = { deferredInstall: null, installed: matchMedia('(display-mode: standalone)').matches || navigator.standalone };
@@ -52,7 +54,7 @@ function renderChrome() {
     h('a.brand', { href: '#/' }, h('div.brand-mark', '♞'), h('span.brand-text', 'Chess', h('b', 'Coach'))),
     h('nav.side-nav', { 'aria-label': 'Main' },
       item(SIDE_EXTRA[0]),
-      h('div.nav-group', 'Practice'), ...NAV.map(item),
+      h('div.nav-group', 'Practice'), ...NAV.map(item), item(REP_NAV),
       h('div.nav-group', 'You'), ...SIDE_EXTRA.slice(1).map(item)),
     h('div.side-foot', h('div#side-rating'), h('div#side-install')),
   );
@@ -76,7 +78,7 @@ function accountMenu() {
   const m = modal(h('div.account-menu',
     h('div.account-head', avatar(s.profile, 52), h('div.grow', h('b', s.profile.name), h('div.small.muted', `${Math.round(s.rating.value)} · ${rk.name}`))),
     h('div.menu-list',
-      link('home', 'Home', 'Your dashboard', '#/'), link('target', 'My path', 'Your next steps', '#/path'),
+      link('home', 'Home', 'Your dashboard', '#/'), link('target', 'My path', 'Your next steps', '#/path'), link('book', 'My repertoire', 'Drill the openings you play', '#/repertoire'),
       link('list', 'My games', 'Played and analyzed', '#/games'), link('user', 'Profile & settings', 'Avatar, boards, pieces, theme', '#/profile')),
     app.deferredInstall ? h('button.btn.block.mt', { onclick: async () => { await app.install(); m.close(); } }, icon('download', 16), 'Install the app') : null));
 }
@@ -96,7 +98,7 @@ function refreshChrome() {
 }
 
 function setActive(page) {
-  const map = { home: 'home', play: 'play', analyze: 'analyze', learn: 'learn', train: 'train', coach: 'coach', coachplay: 'play', games: 'games', profile: 'profile', path: 'path' };
+  const map = { home: 'home', play: 'play', analyze: 'analyze', learn: 'learn', train: 'train', coach: 'coach', coachplay: 'play', games: 'games', profile: 'profile', path: 'path', repertoire: 'repertoire' };
   document.body.dataset.page = page;
   document.querySelectorAll('.nav-item').forEach((n) => { const on = n.dataset.id === map[page]; n.classList.toggle('active', on); if (on) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); });
 }
