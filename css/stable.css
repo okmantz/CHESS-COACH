@@ -1,0 +1,97 @@
+/* Chess Coach — stable layout. Loaded last.
+   Goal: on a phone the board NEVER moves while you play, study or review.
+   How: the page itself does not scroll in a board screen. The board sits at the top at a fixed size; only the coach
+   panel below it scrolls, and the action buttons stay pinned under it. Sizes use svh (the "small" viewport) so the
+   board does not resize when a mobile browser's address bar slides away. */
+
+html { scroll-behavior: auto; }
+.board-col, .side-col { overflow-anchor: none; }
+.page, .card { overflow-anchor: none; }
+
+/* a reserved line under the board, so the status text appearing or changing can not push the board around */
+.learn-layout .board-col > .small.muted, .learn-layout .board-col > .stat-line { min-height: 20px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+@media (max-width: 959px) {
+  body.in-learn, body.in-review { overflow: hidden; }
+  body.in-learn .topbar, body.in-review .topbar, body.in-learn .bottom-nav, body.in-review .bottom-nav { display: none; }
+  body.in-learn .app, body.in-review .app { padding-bottom: 0; min-height: 0; height: 100svh; overflow: hidden; }
+  body.in-learn .main, body.in-review .main, body.in-learn #view, body.in-review #view { height: 100%; min-height: 0; }
+  body.in-learn .page, body.in-review .page {
+    height: 100svh; max-width: 620px; margin: 0 auto; overflow: hidden; display: flex; flex-direction: column; animation: none;
+    padding: calc(4px + var(--safe-t)) 10px calc(8px + var(--safe-b));
+  }
+  /* top strip: back button + mode switcher, always one line */
+  body.in-learn .learn-top { flex: none; flex-wrap: nowrap; gap: 8px; margin: 0 0 4px; min-width: 0; }
+  body.in-learn .learn-top .back { margin: 0; white-space: nowrap; flex: none; max-width: 42%; overflow: hidden; text-overflow: ellipsis; }
+  body.in-learn .learn-top .seg { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 2px; }
+  body.in-learn .learn-top .seg::-webkit-scrollbar { display: none; }
+  body.in-learn .learn-top .seg button { flex: 1 0 auto; min-height: 34px; padding: 4px 8px; font-size: .78rem; white-space: nowrap; }
+  body.in-learn .learn-top .tag { flex: none; }
+
+  body.in-learn .learn-layout, body.in-review .review-layout { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; grid-template-columns: none; }
+  body.in-learn .learn-layout .board-col, body.in-review .review-layout .board-col {
+    position: static; flex: none; margin: 0; padding: 0; border: 0; background: none; backdrop-filter: none; gap: 3px; z-index: auto;
+  }
+  /* the board: as big as fits while leaving room for the coach */
+  body.in-learn .learn-layout .board-box { width: min(100%, max(220px, calc(100svh - 350px))); margin-inline: auto; }
+  body.in-review .review-layout .board-row { width: min(100%, calc(max(200px, 100svh - 360px) + 32px)); margin-inline: auto; }
+  body.in-learn .learn-layout .side-col, body.in-review .review-layout .side-col {
+    flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; gap: 8px; padding: 0 0 4px; scrollbar-width: thin;
+  }
+  body.in-learn .learn-layout .side-col > *, body.in-review .review-layout .side-col > * { flex: none; }
+  /* the action row is pinned to the bottom of the coach panel */
+  body.in-learn .learn-actions { position: sticky; bottom: 0; z-index: 5; margin-top: auto; padding: 6px; border-radius: 14px; background: var(--surface); box-shadow: 0 -6px 14px var(--bg); }
+  body.in-learn .learn-actions .btn { min-height: 44px; }
+  body.in-learn .learn-layout .card { padding: 12px; }
+  body.in-learn .learn-layout .say { margin: 4px 0; }
+  body.in-learn .learn-layout .lesson-head { padding: 10px; }
+}
+
+/* phones on their side: board on the left, coach on the right, both fixed in place */
+@media (max-width: 959px) and (orientation: landscape) and (max-height: 560px) {
+  body.in-learn .page, body.in-review .page { max-width: none; padding-inline: calc(8px + env(safe-area-inset-left, 0px)) calc(8px + env(safe-area-inset-right, 0px)); }
+  body.in-learn .learn-layout, body.in-review .review-layout { display: grid; grid-template-columns: min(calc(100svh - 70px), 46vw) minmax(0, 1fr); gap: 10px; align-items: stretch; }
+  body.in-learn .learn-layout .board-box { width: 100%; }
+  body.in-review .review-layout .board-row { width: 100%; }
+  body.in-learn .learn-layout .side-col, body.in-review .review-layout .side-col { height: 100%; }
+}
+
+/* desktop: board stays where it is while the coach panel is long */
+@media (min-width: 960px) {
+  .learn-layout .board-col, .review-layout .board-col { position: sticky; top: 12px; align-self: start; }
+}
+
+/* no motion that could look like a jump */
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+
+/* ============================================================ My repertoire */
+.m0 { margin: 0; }
+.rep-banner { margin-bottom: 12px; border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: linear-gradient(135deg, var(--accent-soft), transparent 75%), var(--surface); }
+.rep-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; }
+.rep-stats > div { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 2px; border-radius: 12px; background: var(--surface-2); }
+.rep-big { font-size: 1.25rem; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.rep-mode b { margin-left: 4px; color: var(--accent); }
+.rep-row .course-icon { width: 38px; height: 38px; font-size: 19px; }
+.rep-row .icon-btn.warn { color: var(--bad); width: auto; padding-inline: 8px; }
+.rep-adder > summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-height: 36px; }
+.rep-adder > summary::-webkit-details-marker { display: none; }
+.add-row { padding: 10px 12px; }
+.chip.rep-toggle { cursor: pointer; font: inherit; }
+.chip.rep-toggle.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.mini-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mini-select { display: flex; align-items: center; gap: 8px; padding: 0 10px; min-height: 40px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border-soft); }
+.mini-select select { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-weight: 650; padding: 8px 0; outline: none; }
+.mini-wrap { display: contents; }
+.stat-line { font-variant-numeric: tabular-nums; }
+
+/* compact banners and headers on phones */
+.rep-banner .btn { flex: none; white-space: nowrap; }
+.rep-banner b { display: block; }
+@media (max-width: 959px) {
+  .learn-head { gap: 6px 10px; margin-bottom: 8px; }
+  .learn-head .back { display: none; }                    /* the section chips above already lead back to Learn */
+  .learn-head .list-progress { margin-top: -2px; }
+  .learn-page .page-head { margin-bottom: 10px; }
+  .filters { gap: 8px; margin-bottom: 10px; }
+  .page-head h1 { font-size: 1.5rem; }
+}

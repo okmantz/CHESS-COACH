@@ -483,7 +483,7 @@ html[data-motion="reduce"] .page, html[data-motion="reduce"] .splash-inner { ani
 /* ---- game layout: cards share the board's width; the desktop top bar steps aside during a game ---- */
 @media (min-width: 960px) {
   body.in-game .topbar { display: none; }
-  .game-layout.fit { grid-template-columns: minmax(320px, max(320px, calc(100dvh - 262px))) minmax(340px, 1fr); gap: 22px; }
+  .game-layout.fit { grid-template-columns: minmax(320px, max(320px, calc(100svh - 262px))) minmax(340px, 1fr); gap: 22px; }
   .game-layout.fit .board-col { max-width: none; width: 100%; }
   .game-layout.fit .board-box { width: 100%; }
   .game-layout.fit .side-col { max-height: none; }
@@ -530,7 +530,7 @@ details.chapter > .var-list { margin-bottom: 12px; }
     background: color-mix(in srgb, var(--bg) 96%, transparent); backdrop-filter: blur(10px);
     border-bottom: 1px solid var(--border-soft); box-shadow: 0 6px 14px rgba(0, 0, 0, .18);
   }
-  body.in-game .game-layout.fit .board-box { width: min(100%, max(240px, 52dvh)); }
+  body.in-game .game-layout.fit .board-box { width: min(100%, max(240px, 52svh)); }
   body.in-game .game-layout.fit .stage { padding: 4px 10px 4px 4px; border-radius: 14px; }
   body.in-game .game-layout.fit .stage-peek { width: 40px; height: 40px; border-radius: 11px; }
   body.in-game .game-layout.fit .stage .bubble { max-height: 3.2em; overflow: hidden; }
@@ -593,10 +593,10 @@ details.chapter > .var-list { margin-bottom: 12px; }
    bottom. Every element that appears and disappears (speech bubble, status line, captured pieces) has reserved space. */
 @media (max-width: 959px) and (orientation: portrait) {
   body.in-game { overflow: hidden; }
-  body.in-game .page.game { height: 100dvh; min-height: 0; max-width: 560px; margin: 0 auto; overflow: hidden; display: flex; flex-direction: column; animation: none; padding: calc(4px + var(--safe-t)) 8px calc(6px + var(--safe-b)); }
+  body.in-game .page.game { height: 100svh; min-height: 0; max-width: 560px; margin: 0 auto; overflow: hidden; display: flex; flex-direction: column; animation: none; padding: calc(4px + var(--safe-t)) 8px calc(6px + var(--safe-b)); }
   body.in-game .game-layout.fit { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 6px; }
   body.in-game .game-layout.fit .board-col { position: static; flex: none; gap: 4px; margin: 0; padding: 0; border: 0; box-shadow: none; background: none; backdrop-filter: none; }
-  body.in-game .game-layout.fit .board-box { width: min(100%, max(248px, calc(100dvh - 380px))); }
+  body.in-game .game-layout.fit .board-box { width: min(100%, max(248px, calc(100svh - 380px))); }
   body.in-game .game-layout.fit .game-head { height: 30px; flex: none; }
   body.in-game .game-layout.fit .stage { height: 60px; overflow: hidden; padding: 4px 10px 4px 4px; }
   body.in-game .game-layout.fit .stage-body { min-width: 0; gap: 2px; }
@@ -617,7 +617,7 @@ details.chapter > .var-list { margin-bottom: 12px; }
   body.in-game .game-layout.fit .dock-peek { display: none; }
   body.in-game .game-layout.fit .actions-bar { order: 9; position: sticky; bottom: 0; z-index: 5; margin-top: auto; gap: 6px; padding-top: 4px; background: var(--bg); }
   body.in-game .game-layout.fit .actions-bar .btn { min-height: 48px; padding: 5px 2px; }
-  body.in-game .game-layout.fit:has(.talk-bar) .board-box { width: min(100%, max(232px, calc(100dvh - 440px))); }
+  body.in-game .game-layout.fit:has(.talk-bar) .board-box { width: min(100%, max(232px, calc(100svh - 440px))); }
 }
 /* short phones: give the move list's and your own name bar's space to the board and the coach */
 @media (max-width: 959px) and (orientation: portrait) and (max-height: 700px) {
@@ -625,7 +625,7 @@ details.chapter > .var-list { margin-bottom: 12px; }
   body.in-game .game-layout.fit .stage { height: 48px; }
   body.in-game .game-layout.fit .stage-peek { width: 34px; height: 34px; }
   body.in-game .game-layout.fit .stage .bubble { -webkit-line-clamp: 1; }
-  body.in-game .game-layout.fit .board-box { width: min(100%, max(232px, calc(100dvh - 330px))); }
+  body.in-game .game-layout.fit .board-box { width: min(100%, max(232px, calc(100svh - 330px))); }
   body.in-game .game-layout.fit .board-col .player-bar.me { height: 30px; }
 }
 @media (max-width: 959px) and (orientation: portrait) {
@@ -640,8 +640,8 @@ details.chapter > .var-list { margin-bottom: 12px; }
 @media (max-width: 959px) and (orientation: portrait) and (max-height: 700px) {
   body.in-game .game-layout.fit .stage { height: 52px; }
   body.in-game .game-layout.fit .board-col > .player-bar.me:not(:has(.clock:not(.hidden))) { display: none; }
-  body.in-game .game-layout.fit .board-box { width: min(100%, max(232px, calc(100dvh - 336px))); }
-  body.in-game .game-layout.fit:has(.talk-bar) .board-box { width: min(100%, max(216px, calc(100dvh - 400px))); }
+  body.in-game .game-layout.fit .board-box { width: min(100%, max(232px, calc(100svh - 336px))); }
+  body.in-game .game-layout.fit:has(.talk-bar) .board-box { width: min(100%, max(216px, calc(100svh - 400px))); }
 }
 
 /* narrow screens: compact filters, nothing wider than the screen */

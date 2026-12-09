@@ -117,7 +117,7 @@ button, a, .mv-chip, .mchip, .card.click { touch-action: manipulation; }
   .learn-layout { gap: 10px; }
   /* the board stays pinned while you read and answer underneath it */
   .learn-layout .board-col { position: sticky; top: 0; z-index: 8; gap: 4px; margin: 0 -14px; padding: calc(6px + var(--safe-t)) 14px 6px; background: color-mix(in srgb, var(--bg) 97%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border-soft); }
-  .learn-layout .board-box { width: min(100%, max(232px, 40dvh)); margin-inline: auto; }
+  .learn-layout .board-box { width: min(100%, max(232px, 40svh)); margin-inline: auto; }
   .learn-layout .board { box-shadow: 0 4px 14px rgba(0, 0, 0, .3); }
   .learn-layout .step-dots { margin-top: 2px; flex-wrap: nowrap; overflow-x: auto; justify-content: safe center; scrollbar-width: none; padding: 3px 2px; }
   .learn-layout .step-dots::-webkit-scrollbar { display: none; } .learn-layout .step-dots i { flex: none; }
@@ -134,7 +134,7 @@ button, a, .mv-chip, .mchip, .card.click { touch-action: manipulation; }
   .learn-layout .say { margin: 6px 0; }
 }
 @media (max-width: 959px) and (orientation: landscape) and (max-height: 560px) {
-  .learn-layout { grid-template-columns: min(calc(100dvh - 100px), 46vw) minmax(0, 1fr); align-items: start; }
+  .learn-layout { grid-template-columns: min(calc(100svh - 100px), 46vw) minmax(0, 1fr); align-items: start; }
   .learn-layout .board-col { margin: 0; padding: 4px 0; border-bottom: 0; background: transparent; backdrop-filter: none; top: 4px; }
   .learn-layout .board-box { width: 100%; }
 }

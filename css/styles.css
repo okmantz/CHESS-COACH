@@ -333,7 +333,7 @@ html[data-frame="accent"] .board { box-shadow: 0 0 0 4px var(--accent), 0 0 28px
 .dock-peek img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .dock-peek.talk { animation: nod .55s ease; }
 .dock-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.dock-feed { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; overscroll-behavior: contain; max-height: 30dvh; padding-right: 2px; }
+.dock-feed { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; overscroll-behavior: contain; max-height: 30svh; padding-right: 2px; }
 .dock-pinned:empty { display: none; }
 .say.bubble-l { margin: 0; border-radius: 4px 14px 14px 14px; padding: 9px 12px; background: var(--surface-2); font-size: .92rem; }
 .say.bubble-l p { margin: 0 0 .4em; } .say.bubble-l p:last-child { margin: 0; }
@@ -356,7 +356,7 @@ html[data-frame="accent"] .board { box-shadow: 0 0 0 4px var(--accent), 0 0 28px
 /* ---------- immersive game layout (phones): everything needed to play and read fits on one screen ---------- */
 .page.game { padding-top: 8px; }
 .game-layout.fit .board-col { gap: 6px; }
-.game-layout.fit .board-box { width: min(100%, max(300px, calc(100dvh - 360px))); margin-inline: auto; }
+.game-layout.fit .board-box { width: min(100%, max(300px, calc(100svh - 360px))); margin-inline: auto; }
 @media (max-width: 959px) {
   body.in-game .topbar, body.in-game .bottom-nav { display: none; }
   body.in-game .app { padding-bottom: 0; }
@@ -366,10 +366,10 @@ html[data-frame="accent"] .board { box-shadow: 0 0 0 4px var(--accent), 0 0 28px
   .game-layout.fit .side-col { gap: 8px; }
 }
 @media (max-width: 959px) and (orientation: landscape) and (max-height: 560px) {
-  .game-layout.fit { grid-template-columns: min(calc(100dvh - 120px), 52vw) minmax(0, 1fr); align-items: start; }
+  .game-layout.fit { grid-template-columns: min(calc(100svh - 120px), 52vw) minmax(0, 1fr); align-items: start; }
   .game-layout.fit .board-box { width: 100%; }
   .stage-peek { width: 54px; height: 54px; }
-  .dock-feed { max-height: calc(100dvh - 220px); }
+  .dock-feed { max-height: calc(100svh - 220px); }
 }
 @media (min-width: 960px) {
   .game-layout.fit { grid-template-columns: minmax(0, calc(100vh - 190px)) minmax(340px, 1fr); }
@@ -421,8 +421,8 @@ html[data-frame="accent"] .board { box-shadow: 0 0 0 4px var(--accent), 0 0 28px
 /* ---------- phone fit tuning ---------- */
 .status-line:empty { display: none; }
 .board-col .player-bar.me { padding: 4px 4px 0; min-height: 0; }
-.game-layout.fit .board-box { width: min(100%, max(264px, calc(100dvh - 450px))); }
-@media (min-width: 960px) { .game-layout.fit .board-box { width: min(100%, max(320px, calc(100dvh - 300px))); } }
+.game-layout.fit .board-box { width: min(100%, max(264px, calc(100svh - 450px))); }
+@media (min-width: 960px) { .game-layout.fit .board-box { width: min(100%, max(320px, calc(100svh - 300px))); } }
 @media (max-width: 959px) {
   .actions-bar .btn { padding: 6px 2px; }
   .actions-bar .btn svg { width: 16px; height: 16px; }
@@ -432,16 +432,16 @@ html[data-frame="accent"] .board { box-shadow: 0 0 0 4px var(--accent), 0 0 28px
 @media (max-width: 959px) and (orientation: portrait) {
   /* The page scrolls normally. (It used to be locked to the screen height, which squeezed the coach panel to nothing on
      small phones and made it impossible to scroll down to a hint.) */
-  body.in-game .page.game { max-width: none; min-height: 100dvh; height: auto; overflow: visible; display: block; }
+  body.in-game .page.game { max-width: none; min-height: 100svh; height: auto; overflow: visible; display: block; }
   body.in-game .game-layout.fit .dock { min-height: 92px; overflow: visible; }
   /* newest comment first; older ones scroll inside a short list so the page stays a sensible length */
-  body.in-game .game-layout.fit .dock-feed { max-height: 42dvh; overflow-y: auto; overscroll-behavior: auto; }
+  body.in-game .game-layout.fit .dock-feed { max-height: 42svh; overflow-y: auto; overscroll-behavior: auto; }
   /* the "think first" checklist sits right under the buttons, never buried below a long feed */
   body.in-game .game-layout.fit .side-col { display: flex; flex-direction: column; }
   body.in-game .game-layout.fit .checklist { order: 2; }
   body.in-game .game-layout.fit .dock { order: 3; }
 }
-.game-layout.fit .checklist > div:last-child { max-height: 38dvh; overflow-y: auto; }
+.game-layout.fit .checklist > div:last-child { max-height: 38svh; overflow-y: auto; }
 @media (min-width: 960px) { .game-layout.fit .dock { min-height: 150px; } }
 .checklist { flex: none; padding: 0; overflow: hidden; }
 .checklist .cl-toggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; min-height: 44px; }
@@ -502,7 +502,7 @@ html[data-frame="accent"] .board { box-shadow: 0 0 0 4px var(--accent), 0 0 28px
     background: color-mix(in srgb, var(--bg) 97%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border-soft);
   }
   /* the board is as large as fits while leaving room (about 40% of the screen) for the coach underneath */
-  .review-layout .board-row { width: min(100%, calc(max(200px, 58dvh - 128px) + 32px)); margin-inline: auto; }
+  .review-layout .board-row { width: min(100%, calc(max(200px, 58svh - 128px) + 32px)); margin-inline: auto; }
 }
 @media (max-width: 480px) { .review-layout .board-col { margin: 0 -10px; padding-inline: 10px; } }
 @media (max-width: 959px) {
@@ -521,7 +521,7 @@ html[data-frame="accent"] .board { box-shadow: 0 0 0 4px var(--accent), 0 0 28px
   .review-layout .movelist { max-height: none; }
 }
 @media (max-width: 959px) and (orientation: landscape) and (max-height: 560px) {
-  .review-layout { grid-template-columns: min(calc(100dvh - 120px), 46vw) minmax(0, 1fr); align-items: start; }
+  .review-layout { grid-template-columns: min(calc(100svh - 120px), 46vw) minmax(0, 1fr); align-items: start; }
   .review-layout .board-col { margin: 0; padding: 4px 0; border-bottom: 0; background: transparent; backdrop-filter: none; top: 4px; }
   .review-layout .board-row { width: 100%; }
 }
