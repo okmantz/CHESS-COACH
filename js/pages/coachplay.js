@@ -9,7 +9,7 @@ import { Chess } from '../../vendor/chess.js';
 import * as store from '../store.js';
 import { h, icon, confirmDialog, avatar, modal, tabs, pageHead } from '../ui.js';
 import { Board } from '../board.js';
-import { levelByN, botMove } from '../bot.js';
+import { levelByN, botMove, EASE, easedElo } from '../bot.js';
 import { legalTargetsFor, checkSquare, gameOverReason, engineSafe } from '../chessutil.js';
 import { judgeMove, searchPosition } from '../judge.js';
 import { moveAccuracy } from '../evalmath.js';
@@ -22,10 +22,11 @@ import { coachCard, runTask, playerBar } from '../components.js';
 import { opponentStage, coachDock, moveStrip, isMobile } from '../gameui.js';
 import { opponentPicker, roadMap, roadStrip, tierDetail } from '../ladderui.js';
 import { react, best as bestReaction, line as personaLine } from '../personas.js';
-import { tier, currentRung, recordResult, progressFor, isPassed } from '../ladder.js';
+import { tier, currentRung, recordResult, progressFor, isPassed, resultOf } from '../ladder.js';
 import { avatarEl } from '../avatars.js';
 import { play as sfx, playForMove } from '../sound.js';
 import { trackPlan } from '../plan.js';
+import { repertoireCard } from '../repcheck.js';
 import { describePlayed, whyMove, COL } from '../visual.js';
 import { whyCard, legend as visLegend } from '../whyui.js';
 import { createTalk } from '../talkcoach.js';
@@ -41,7 +42,7 @@ const NICE = { best: 'Best move', excellent: 'Excellent', good: 'Good', book: 'B
 const PN = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 const evCp = (e, color) => (!e ? null : (e.mate != null ? (e.mate > 0 ? 10000 : -10000) : e.cp) * (color === 'w' ? 1 : -1));
 /** How much the coach hand-holds, by rung: fades as the player improves. */
-export const supportLevel = (n) => (n <= 3 ? 'high' : n <= 6 ? 'medium' : 'light');
+export const supportLevel = (n) => (n <= 3 ? 'high' : n <= 6 || n >= 9 ? 'medium' : 'light');
 const SUPPORT_TEXT = { high: 'High support — the coach warns you about threats and explains every opponent move.', medium: 'Medium support — the coach explains opponent moves and nudges you to look for threats yourself.', light: 'Light support — the coach explains moves briefly and stays out of your way.' };
 
 export default async function coachPlay(view, ctx) {
@@ -58,11 +59,13 @@ function setupView(preset, onStart) {
   const cp = s.coachPlay;
   const rating = Math.round(s.rating.value);
   const rung = currentRung();
-  const cfg = { level: (preset && preset.level) || rung, color: 'w', mode: cp.mode || 'guided' };
+  const cfg = { level: (preset && preset.level) || rung, color: 'w', mode: cp.mode || 'guided', ease: 0 };
+  const easeFor = (n) => Math.min(2, Math.max(0, ((cp.easeBy || {})[n]) | 0));
+  cfg.ease = easeFor(cfg.level);
   const root = h('div.page');
   const playBox = h('div');
 
-  const start = () => { store.update((st) => { st.coachPlay.level = cfg.level; st.coachPlay.mode = cfg.mode; }); onStart({ ...cfg, color: cfg.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : cfg.color }); };
+  const start = () => { store.update((st) => { st.coachPlay.level = cfg.level; st.coachPlay.mode = cfg.mode; st.coachPlay.easeBy = { ...(st.coachPlay.easeBy || {}), [cfg.level]: cfg.ease }; }); onStart({ ...cfg, color: cfg.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : cfg.color }); };
   const picker = opponentPicker(cfg, { rating, onChange: () => drawRest() });
   const rest = h('div');
   const drawRest = () => {
@@ -78,6 +81,9 @@ function setupView(preset, onStart) {
           !isPassed(cfg.level) && pf.studied < Math.ceil(pf.total / 2) ? h('div.xs.mt', icon('bulb', 12), ' Tip: spend 10 minutes on the study steps first — open "The road" tab.') : null)),
       h('div.card.mb', h('div.card-title', icon('user', 18), 'Play as'),
         h('div.color-pick', [['w', 'White', 'wk'], ['r', 'Random', 'wn'], ['b', 'Black', 'bk']].map(([id, name, code]) => h('button', { class: cfg.color === id ? 'active' : '', onclick: () => { cfg.color = id; drawRest(); } }, h('div.piece', { class: `p-${code}` }), name)))),
+      h('div.card.mb', h('div.card-title', icon('target', 18), 'Opponent strength'),
+        h('div.seg', EASE.map((e) => h('button', { class: cfg.ease === e.id ? 'active' : '', onclick: () => { cfg.ease = e.id; drawRest(); } }, e.short))),
+        h('div.xs.muted.mt', cfg.ease ? `Sparring: ${t.who} plays about ${easedElo(cfg.level, cfg.ease)}. Great for practice, but these games do not count toward passing the rung.` : (cfg.level >= 7 && !isPassed(cfg.level) && (resultOf(cfg.level).losses || 0) >= 2 ? `Losing a lot? Try Eased (-150) to practise the ideas, then come back at full strength.` : 'Full strength: games count toward the road.'))),
       h('div.card.mb', h('div.card-title', icon('sparkle', 18), 'Coaching style'),
         h('div.col', MODES.map((m) => h('button.level-item', { class: cfg.mode === m.id ? 'active' : '', onclick: () => { cfg.mode = m.id; drawRest(); } }, h('div.grow', h('b', m.name), h('div.xs.muted', m.blurb)))))),
       h('button.btn.primary.big.block', { onclick: start }, icon('play', 18), `Play ${t.who} (${t.elo})`));
@@ -450,7 +456,7 @@ function gameView(view, ctx, cfg, back) {
     const fen = chess.fen();
     await new Promise((r) => setTimeout(r, 350));
     let uci, res = null;
-    try { const e = await engine(); res = await botMove(e, fen, cfg.level); uci = res.uci; } catch (e) { uci = null; }
+    try { const e = await engine(); res = await botMove(e, fen, cfg.level, { ease: cfg.ease || 0 }); uci = res.uci; } catch (e) { uci = null; }
     if (!alive || my !== token) return;
     status.textContent = '';
     if (!uci) { const mv0 = chess.moves({ verbose: true })[0]; uci = mv0.from + mv0.to + (mv0.promotion || ''); }
@@ -490,11 +496,11 @@ function gameView(view, ctx, cfg, back) {
     const hintsUsed = hintedFens.size, takebacks = COUNT_BLUNDER_CHECK_RETRIES ? habits.retried : 0;
     const crowns = crownsFor({ outcome, hints: hintsUsed, takebacks });
     recordCrowns(L.n, crowns);
-    const id = store.saveGame({ source: 'coach-play', color: me, result, outcome, reason, sans: sans.slice(), pgn, level: cfg.level, oppElo: L.elo, oppName: `${L.who} · ${L.name}`, tc: 'unlimited', rated: false, hints: hintsUsed, takebacks, crowns, startFen: START_FEN, moves: sans.length });
+    const id = store.saveGame({ source: 'coach-play', color: me, result, outcome, reason, sans: sans.slice(), pgn, level: cfg.level, oppElo: easedElo(cfg.level, cfg.ease || 0), oppName: `${L.who} · ${L.name}${cfg.ease ? ' (eased)' : ''}`, tc: 'unlimited', rated: false, hints: hintsUsed, takebacks, crowns, startFen: START_FEN, moves: sans.length });
     store.logActivity('games'); trackPlan({ kind: 'play' });
     sfx(outcome === 'win' ? 'win' : 'end');
     const rep = buildReport();
-    const counts = rep.total >= 6 && !(talkMode && hintedFens.size > 0);
+    const counts = rep.total >= 6 && !(talkMode && hintedFens.size > 0) && !cfg.ease;
     const road = counts ? recordResult(cfg.level, outcome, rep.accuracy) : null;
     store.update((s) => {
       const c = s.coachPlay; c.games++; c.lastFocus = rep.focus ? rep.focus.label : null; c.level = cfg.level;
@@ -577,6 +583,7 @@ function gameView(view, ctx, cfg, back) {
       roadCard(road, outcome, counts, rep, crowns),
       h('div.card.mb', h('div.row.around', stat(rep.accuracy + '%', 'Accuracy'), stat(String(rep.total), 'Your moves'), stat(String(rep.by.blunder || 0), 'Blunders'), stat(String(rep.by.mistake || 0), 'Mistakes')),
         h('div.row.mt.tight', ...cls.filter((c) => rep.by[c]).map((c) => h('span.tag', { class: c }, `${rep.by[c]} ${NICE[c].toLowerCase()}`)))),
+      repertoireCard(sans, me),
       rep.notes.length ? h('div.card.mb', h('div.card-title', icon('trend', 18), 'Your habits'), ...rep.notes.map((n) => h('div.say', { class: n.tone }, h('p', n.text)))) : null,
       rep.moments.length ? h('div.mb', h('h3', 'Turning points'), h('p.small.muted', 'The moves that cost you most — look at each position and find the problem before you read the coach.'),
         ...rep.moments.filter((x) => x.m).map((x) => h('div.mb', h('div.small.muted', `Position before move ${x.m.moveNo}${x.m.color === 'w' ? '.' : '...'}`), coachCard(x.m, { onTask: runTask })))) :

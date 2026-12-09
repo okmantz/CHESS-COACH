@@ -18,6 +18,7 @@ import { lessonPlayer } from '../learn/lesson.js';
 import { sansText } from '../pvutil.js';
 import { mastersHub, masterPage } from '../learn/masters.js';
 import { MASTERS, masterById as grandmasterById } from '../data/masters.js';
+import { repertoireStatus } from '../myrep.js';
 import '../lessons.js';
 
 const SECTIONS = [
@@ -143,6 +144,7 @@ export default async function learnPage(view, ctx) {
         h('div.row.nowrapr', h('div.course-icon.big', '🎓'), h('div.grow', h('div.eyebrow', bs >= 1 ? 'Course complete' : bs > 0 ? 'Continue' : 'Start here'), h('h2', { style: { margin: '2px 0 4px' } }, 'How to Play Chess'), h('div.small.muted.hero-text', 'New to chess? A step-by-step course from how the pieces move to the three golden rules: control the centre, develop your pieces, connect your rooks.')), h('span.btn.primary.hero-btn', bs > 0 ? 'Continue' : 'Begin', icon('right', 16))),
         h('div.mt', progress(bs, { height: 6 })), h('div.xs.muted.mt-s', `${BASICS.filter((b) => done('basics', b.id)).length} of ${BASICS.length} lessons`)),
       pathCard(),
+      repHubCard(),
       h('h3.mt', 'Courses'),
       h('div.tile-grid',
         tile('👑', 'Grandmasters', 'Play like Tal, Alekhine, Kasparov and more: their rules and setups.', null, '#/learn/masters', `${MASTERS.length} players`),
@@ -164,6 +166,11 @@ export default async function learnPage(view, ctx) {
       pageHead('Learn', { eyebrow: 'Library', sub: `${total} courses and lessons \u2014 from your first moves to master-level endgames.` }),
       searchInput('Search lessons, openings, endgames, terms…', onSearch), h('div.mb'),
       results, main);
+  }
+  function repHubCard() {
+    const st = repertoireStatus();
+    return h('a.card.click.mt.rep-banner', { href: '#/repertoire' }, h('div.row.nowrapr', h('div.course-icon', '🎯'),
+      h('div.grow', h('b', 'My repertoire'), h('div.small.muted', st.list.length ? `${st.list.length} opening${st.list.length === 1 ? '' : 's'} · ${st.due} due · ${st.new} new` : 'Pick the openings you play (Vienna, Dragon, King\u2019s Indian…) and drill them')), st.due ? h('span.tag.warn', `${st.due} due`) : icon('right', 18)));
   }
   function pathCard() {
     const n = currentRung(), t = tier(n), pf = progressFor(n);

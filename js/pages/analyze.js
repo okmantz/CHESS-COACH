@@ -14,6 +14,7 @@ import { suggestPanel } from '../suggest.js';
 import { whyCard, keepAnchor, nudgeIntoView } from '../whyui.js';
 import { whyMove, moveOverlay, engineArrows, reviewMarks, COL } from '../visual.js';
 import { liveBoard } from '../live.js';
+import { repertoireCard } from '../repcheck.js';
 
 const NOTABLE = ['brilliant', 'great', 'inaccuracy', 'mistake', 'blunder', 'miss'];
 
@@ -273,10 +274,9 @@ function reviewScreen(view, ctx, record, toInput, setTeardown) {
     /** Phones: the board is pinned at the top, so make sure the coach's note is not hidden underneath it after a jump to another move. */
     function revealCoach() {
       if (!isMobile()) return;
-      const bc = root.querySelector('.board-col'); const tw = root.querySelector('.tabs-wrap');
-      if (!bc || !tw) return;
-      const edge = bc.getBoundingClientRect().bottom; const r = tw.getBoundingClientRect();
-      if (r.top < edge) window.scrollTo({ top: Math.max(0, window.scrollY + r.top - edge - 6) });
+      // the coach panel scrolls on its own under a fixed board (css/stable.css): show its top, never move the page
+      const sc = root.querySelector('.side-col');
+      if (sc) sc.scrollTop = 0;
     }
     function goTo(p, animate = true) {
       variation = null; liveToken++;
@@ -325,6 +325,7 @@ function reviewScreen(view, ctx, record, toInput, setTeardown) {
         coachBox.replaceChildren();
         if (variation) { coachBox.append(exploreBar()); return; }
         if (ply === 0) {
+          { const rc = repertoireCard(game.sans || [], record.color || 'w'); if (rc) coachBox.append(rc); }
           coachBox.append(h('div.card.coach-box', h('div.coach-head', h('div.coach-avatar', '🎓'), h('div.grow', h('b', 'Ready to review'), h('div.small.muted', review.opening ? review.opening.name : 'Step through the game with ← →'))),
             h('p.small.muted', 'Step through the game with the arrows under the board (or swipe left / right here), or jump straight to your mistakes with Prev / Next above. Moves marked ?! ? ?? come with a coaching note. The arrows on the board show what the engine would play next — tap any suggested move to play it out and see exactly why it works, or play your own move on the board to explore a variation.')));
           return;

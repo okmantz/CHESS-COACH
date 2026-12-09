@@ -3,6 +3,7 @@ import { h, icon, emptyState } from '../ui.js';
 import { rankOf } from '../rating.js';
 import { ensureTodayPlan, currentProfile } from '../plan.js';
 import { runTask } from '../components.js';
+import { nextAction, repertoireStatus } from '../myrep.js';
 import { gameRow } from './analyze.js';
 import { roadStrip } from '../ladderui.js';
 import { currentRung, tier, isPassed } from '../ladder.js';
@@ -49,6 +50,13 @@ export default async function home(view, ctx) {
     h('div.train-list', plan.items.map((it) => h('button.task', { class: it.done ? 'done' : '', onclick: () => runTask(it), style: { textAlign: 'left', width: '100%' } }, h('div.tick', icon('check', 14)), h('div.grow', h('b', it.label), h('div.xs.muted', it.why)), icon('right', 16)))),
     plan.streak ? h('div.small.muted.mt', { style: { marginBottom: 0 } }, `🔥 ${plan.streak}-day training streak`) : null);
 
+  const repHome = (() => {
+    const na = nextAction(), st = repertoireStatus();
+    return h('a.card.click.rep-banner', { href: na.href }, h('div.row.nowrapr', h('div.course-icon', '🎯'),
+      h('div.grow', h('b', 'My openings'), h('div.small.muted', st.list.length ? na.text : 'Pick the openings you play and keep them sharp')),
+      h('span.btn.primary.small', na.short)));
+  })();
+
   const coachSees = h('div.card',
     h('div.card-title', icon('trend', 18), 'What the coach sees'),
     prof.length
@@ -70,7 +78,7 @@ export default async function home(view, ctx) {
       statTile('flame', plan.streak || 0, 'Day streak', { href: '#/coach', color: 'var(--gold)' })),
     h('div.home-grid',
       h('div.home-col', nextStepCard(null, { compact: true }), goal, last ? h('div.card', h('div.row.between', { style: { marginBottom: '12px' } }, h('div.card-title', { style: { margin: 0 } }, icon('list', 18), 'Last game'), h('a.small', { href: '#/games' }, 'All games')), gameRow(last, () => ctx.navigate(`#/analyze?game=${last.id}`))) : null),
-      h('div.home-col', training, coachSees)),
+      h('div.home-col', training, repHome, coachSees)),
     h('div.group-label', 'Explore'),
     h('div.quick-grid',
       quick('book', 'Learn', 'Openings, middlegames, endgames', '#/learn', 'var(--info)'),

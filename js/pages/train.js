@@ -15,6 +15,7 @@ import { continuePlay } from '../learn/continueplay.js';
 import { eyeTrainer } from '../learn/eye.js';
 import { safeDrill } from '../learn/safecheck.js';
 import { dailyState, markDaily, PUZZLE_GOAL } from '../daily.js';
+import { nextAction, repertoireStatus } from '../myrep.js';
 
 const THEMES = [
   ['fork', 'Forks', 'One piece attacks two or more at once.'],
@@ -71,6 +72,7 @@ function hubView(ctx) {
         h('span.today-num', x.done ? icon('check', 16) : String(i + 1)),
         h('div.grow', h('b', x.title), h('div.small.muted', x.sub)),
         i === nextAt ? h('span.btn.primary.small', 'Start') : icon('right', 16))))),
+    repCard(),
     h('h3', 'Practise one skill'),
     h('div.grid.g2.mb',
       card('#/train/safe', icon('check', 22), 'Safe or blunder?', s.safeBest ? `Stop hanging pieces · best ${s.safeBest}/10` : 'Stop hanging pieces'),
@@ -85,6 +87,14 @@ function hubView(ctx) {
       h('div.grid.g3.mt', THEMES.map(([id, name, sub]) => h('a.card.click', { href: `#/train/puzzles?theme=${id}` }, h('div.row.between', h('b', name), h('span.tag', stat(id))), h('div.small.muted', sub), h('div.xs.faint.mt', `${counts[id] || 0} puzzles`))))),
     h('details.card', h('summary', h('b', 'My puzzle stats')),
       h('div.grid.g4.mt', statBox(s.puzzles.rating, 'Puzzle rating'), statBox(s.puzzles.solved, 'Solved'), statBox(s.puzzles.attempts ? Math.round((100 * s.puzzles.solved) / s.puzzles.attempts) + '%' : '—', 'Success rate'), statBox(s.puzzles.bestStreak, 'Best streak'))));
+}
+
+/** The repertoire card: what is due, in one tap. */
+function repCard() {
+  const na = nextAction(), st = repertoireStatus();
+  return h('a.card.click.mb.rep-banner', { href: na.href }, h('div.row.nowrapr', h('div.course-icon', '🎯'),
+    h('div.grow', h('b', 'Drill my openings'), h('div.small.muted', st.list.length ? na.text : 'Pick the openings you play, then keep their variations sharp')),
+    h('span.btn.primary.small', na.short)));
 }
 
 /* shared puzzle board UI ------------------------------------------------ */
