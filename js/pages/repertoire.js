@@ -5,6 +5,7 @@ import * as store from '../store.js';
 import { h, icon, progress, pageHead, toast } from '../ui.js';
 import { OPENINGS, courseById } from '../data/openings.js';
 import { repertoireDrill, MODE_INFO } from '../learn/repdrill.js';
+import { keyLineKeys } from '../keylines.js';
 import { addToRepertoire, removeFromRepertoire, setScope, repertoireStatus, repertoireCourses, inRepertoire, nextAction, drillStreak, scopeOf, activeLines, keysOf, lineState, statOf, setLineActive, lineIsActive } from '../myrep.js';
 import { studyPlan, TIERS } from '../openingorder.js';
 import { parseLine } from '../data/openings.js';
@@ -25,7 +26,7 @@ export default async function repertoirePage(view, ctx) {
     const only = ctx.query.line ? ctx.query.line.split(',').filter(Boolean) : null;
     const reps = Math.max(1, Math.min(10, parseInt(ctx.query.reps, 10) || 3));
     const again = (m) => ctx.navigate(`#/repertoire/drill?mode=${m || mode}${ids ? `&c=${ids.join(',')}` : ''}${only ? `&line=${only.join(',')}` : ''}${mode === 'repeat' || only ? `&reps=${reps}` : ''}`);
-    teardown = repertoireDrill(root, ctx, { mode, ids, only, reps, back: () => ctx.navigate('#/repertoire'), again });
+    teardown = repertoireDrill(root, ctx, { mode, ids, only, reps, back: () => ctx.navigate(ctx.query.from === 'prep' ? '#/prep' : '#/repertoire'), again });
     return () => teardown();
   }
   draw();
@@ -92,6 +93,7 @@ export default async function repertoirePage(view, ctx) {
       h('div.row.mt-s',
         h('a.btn.primary.small.grow', { href: `#/repertoire/drill?mode=${x.due || x.new ? 'due' : 'surprise'}&c=${c.id}` }, icon('zap', 15), x.due ? `Drill ${x.due} due` : x.new ? 'Learn & drill' : 'Surprise me'),
         h('a.btn.small', { href: `#/repertoire/drill?mode=repeat&c=${c.id}&reps=3`, title: 'Play each line three times in a row' }, icon('repeat', 15), 'On repeat'),
+        h('a.btn.small', { href: `#/repertoire/drill?mode=repeat&c=${c.id}&line=${keyLineKeys(c).join(',')}&reps=3`, title: 'The Key 5: the five variations to know cold, three times each' }, icon('keystar', 15), 'Key 5'),
         h('a.btn.small', { href: `#/learn/openings/${c.id}` }, icon('book', 15), 'Study')),
       linePicker(c));
   }

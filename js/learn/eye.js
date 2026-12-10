@@ -10,7 +10,7 @@ import { STEPS, checksIn, capturesIn, threatsIn, leastActive, activityScore, gra
 import { legalTargetsFor, checkSquare, uciOf, engineSafe, gameOverReason } from '../chessutil.js';
 import { classBadge } from '../components.js';
 import { moveInsight, narrateInsight, hangingPieces } from '../insight.js';
-import { explainPanel } from '../explainui.js';
+import { explainPanel, whyNotPanel } from '../explainui.js';
 import { currentRung, tier } from '../ladder.js';
 import { PUZZLES } from '../data/puzzles.js';
 import { play as sfx, playForMove } from '../sound.js';
@@ -63,9 +63,9 @@ export function eyeTrainer(root, ctx, back) {
   function runScan(ui, chess, done, alive) {
     const { board, prompt, actions, say, drawRail } = ui;
     const fen = chess.fen();
-    const scores = {};
+    const scores = {}, facts = {};
     let i = 0;
-    const next = () => { i++; if (i >= STEPS.length) { board.setSquareMode(null); board.clearOverlays(); drawRail(-1, scores); done(scores); } else step(); };
+    const next = () => { i++; if (i >= STEPS.length) { board.setSquareMode(null); board.clearOverlays(); drawRail(-1, scores); done(scores, facts); } else step(); };
     function step() {
       if (!alive()) return;
       const s = STEPS[i];
@@ -76,6 +76,7 @@ export function eyeTrainer(root, ctx, back) {
       const picked = new Set();
       if (s.id === 'checks' || s.id === 'captures') {
         const truth = s.id === 'checks' ? checksIn(fen) : capturesIn(fen);
+        facts[s.id] = truth;
         const keys = truth.map((t) => t.key);
         const paint = () => { count.textContent = `Found ${picked.size}`; board.setArrows([...picked].map((k) => ({ from: k.slice(0, 2), to: k.slice(2, 4), color: GREEN, opacity: 0.85 }))); };
         board.o.canSelect = (sq) => !!chess.get(sq) && chess.get(sq).color === chess.turn();
@@ -103,6 +104,7 @@ export function eyeTrainer(root, ctx, back) {
       }
       // tap steps
       const info = s.id === 'threats' ? threatsIn(fen) : leastActive(fen);
+      facts[s.id] = info;
       const paint = () => { count.textContent = `Marked ${picked.size}`; board.setMarks(Object.fromEntries([...picked].map((q) => [q, 'info']))); };
       board.setSquareMode((q) => {
         const p = chess.get(q);
@@ -142,7 +144,7 @@ export function eyeTrainer(root, ctx, back) {
   /* ------------------------------------------------ drill */
   function drill() {
     teardown();
-    let alive = true, n = 0;
+    let alive = true, n = 0, explain = null;
     const pool = PUZZLES.filter((p) => { try { return checksIn(p.f).length && capturesIn(p.f).length > 1; } catch (e) { return false; } });
     const ui = makeScreen('Position drill', 'w');
     const load = () => {
@@ -152,18 +154,108 @@ export function eyeTrainer(root, ctx, back) {
       ui.board.setPosition(p.f, { animate: false, check: checkSquare(chess) });
       ui.feed.replaceChildren(); ui.extra.replaceChildren();
       ui.stat.textContent = `Position ${n + 1} of 5 · ${chess.turn() === 'w' ? 'White' : 'Black'} to move`;
-      runScan(ui, chess, () => {
+      runScan(ui, chess, (scores, facts) => {
         n++;
         if (n >= 5) markDaily('eye');
-        ui.prompt.replaceChildren(h('div.task-ask', icon('target', 18), h('span', 'Scan complete. Now: what is the best move here?')));
-        let explain = null;
-        ui.actions.replaceChildren(
-          h('button.btn', { onclick: () => { if (explain) return; explain = explainPanel({ ctx, board: ui.board, fen: p.f, known: p.m }); ui.extra.replaceChildren(h('div.card', explain.el)); } }, icon('eye', 16), 'Show the best move'),
-          h('button.btn.primary', { onclick: () => { if (explain) explain.cancel(); if (n >= 5) menu(); else load(); } }, n >= 5 ? 'Finish' : 'Next position', icon('right', 16)));
+        ui.extra.replaceChildren(scanSummaryCard(facts));
+        findBestMove(ui, chess, p, () => alive, (explainRef) => { explain = explainRef; }, () => { if (explain) explain.cancel(); explain = null; if (n >= 5) menu(); else load(); }, n >= 5);
       }, () => alive);
     };
     load();
-    teardown = () => { alive = false; ui.board.destroy(); };
+    teardown = () => { alive = false; if (explain) explain.cancel(); ui.board.destroy(); };
+  }
+
+  /** What the four steps turned up, as a short candidate list: the bridge between "scanning" and "choosing". */
+  function scanSummaryCard(f) {
+    const rows = [];
+    const mate = (f.checks || []).find((c) => c.mate);
+    if (mate) rows.push(['Checks', `${mate.san} is checkmate.`]);
+    else if ((f.checks || []).length) { const safe = f.checks.filter((c) => c.safe).map((c) => c.san); rows.push(['Checks', safe.length ? `Safe: ${safe.join(', ')}.` : 'Only checks where the piece can be taken back.']); }
+    else rows.push(['Checks', 'None available.']);
+    const win = (f.captures || []).filter((c) => c.verdict === 'wins').map((c) => c.san);
+    rows.push(['Captures', win.length ? `Win material: ${win.join(', ')}.` : (f.captures || []).length ? 'Only even trades or losing captures.' : 'None available.']);
+    const th = f.threats || { squares: [] };
+    rows.push(['Threats', th.squares.length ? `Your piece on ${th.squares.join(', ')} can be won.` : 'Nothing of yours can be won right now.']);
+    const act = f.activate || { squares: [] };
+    rows.push(['Activate', act.squares.length ? `Worst piece: ${act.squares.join(', ')}.` : 'Everything is working.']);
+    return h('div.card', h('h4', 'What your scan found'), h('ul.ex-points', rows.map(([k, v]) => h('li', h('b', `${k}: `), v))), h('div.small.muted', 'The best move usually uses one of these. Pick it now.'));
+  }
+
+  /**
+   * After the scan: the player makes the move. The position's engine-verified best move counts, and so does any move the engine
+   * rates as good as it. Anything weaker is explained, and the player can try again or see why the best move works.
+   */
+  function findBestMove(ui, chess, p, alive, setExplain, next, last) {
+    const { board, prompt, actions, say, extra } = ui;
+    const fen = p.f, side = chess.turn(), bestUci = p.m[0];
+    const bestSan = (() => { try { return new Chess(fen).move({ from: bestUci.slice(0, 2), to: bestUci.slice(2, 4), promotion: bestUci[4] }).san; } catch (e) { return bestUci; } })();
+    let busy = false, solved = false, tries = 0;
+    const ready = () => {
+      board.setSquareMode(null); board.clearOverlays();
+      board.setPosition(fen, { animate: false, check: checkSquare(chess) });
+      board.o.canSelect = (sq) => !busy && !solved && !!chess.get(sq) && chess.get(sq).color === side;
+      board.o.legalTargets = (sq) => legalTargetsFor(chess, sq);
+      board.o.onMove = (m) => attempt(m);
+      board.setInteractive(true);
+      prompt.replaceChildren(h('div.task-ask', icon('target', 18), h('span', 'Scan complete. Now play the best move on the board.')));
+      const hintBtn = h('button.btn', { onclick: () => {
+        const uses = moveUses(fen, bestUci);
+        say(uses.length ? `Hint: the best move uses ${uses.join(' and ')}.` : 'Hint: no check or capture here. Look for the move that improves your worst piece or stops their threat.', 'hint');
+        if (tries >= 1) board.setHint([bestUci.slice(0, 2)]);
+      } }, icon('bulb', 16), 'Hint');
+      actions.replaceChildren(hintBtn, h('button.btn', { onclick: () => showBest(false) }, icon('eye', 16), 'Show the best move'));
+    };
+    const showBest = (afterTry) => {
+      solved = true; board.setInteractive(false);
+      board.setPosition(fen, { animate: false, check: checkSquare(chess) });
+      board.setArrows([{ from: bestUci.slice(0, 2), to: bestUci.slice(2, 4), color: GREEN, opacity: 0.9 }]);
+      const ex = explainPanel({ ctx, board, fen, known: p.m }); setExplain(ex);
+      extra.replaceChildren(h('div.card', ex.el));
+      prompt.replaceChildren(h('div.task-ask', icon('info', 18), h('span', `The best move is ${bestSan}.`)));
+      actions.replaceChildren(h('button.btn.primary', { onclick: next }, last ? 'Finish' : 'Next position', icon('right', 16)));
+    };
+    async function attempt(m) {
+      if (busy || solved || !alive()) return false;
+      const uci = m.from + m.to + (m.promotion || '');
+      const after = new Chess(fen); let mv;
+      try { mv = after.move({ from: m.from, to: m.to, promotion: m.promotion }); } catch (e) { return false; }
+      busy = true; tries++;
+      board.setInteractive(false); board.clearOverlays();
+      board.setPosition(after.fen(), { lastMove: { from: mv.from, to: mv.to }, animate: false, check: checkSquare(after) });
+      playForMove(mv, after.inCheck());
+      const uses = moveUses(fen, uci);
+      let j = null;
+      if (uci !== bestUci) {
+        prompt.replaceChildren(h('div.small.muted', 'Checking your move against the engine…')); actions.replaceChildren();
+        try { const e = await ctx.engine(); if (engineSafe(fen)) j = await judgeMove(e, fen, uci, { depth: 14, movetime: 1500, verify: true }); } catch (e) { j = null; }
+        if (!alive()) return true;
+      }
+      const best = uci === bestUci || (j && (j.isTop || j.loss <= 2));
+      if (best) {
+        solved = true; tally('best', 1, 1); sfx('good');
+        board.setMarks({ [mv.to]: 'ring-good' });
+        say(h('div', h('b', uci === bestUci ? `${mv.san} — the best move.` : `${mv.san} — as strong as ${bestSan}.`),
+          h('div.small', narrateInsight(moveInsight(fen, uci), { max: 2 }).join(' ')),
+          h('div.row.tight.mt-s', uses.length ? uses.map((u) => h('span.tag.good', u)) : h('span.tag', 'A quiet move'))), 'good');
+        const ex = explainPanel({ ctx, board, fen, known: uci === bestUci ? p.m : [uci], title: `Why ${mv.san} works` }); setExplain(ex);
+        extra.replaceChildren(h('div.card', ex.el));
+        prompt.replaceChildren(h('div.task-ask', icon('award', 18), h('span', tries === 1 ? 'Found it on the first try.' : `Found it on try ${tries}.`)));
+        actions.replaceChildren(h('button.btn.primary', { onclick: next }, last ? 'Finish' : 'Next position', icon('right', 16)));
+      } else {
+        tally('best', 0, 1); sfx('bad');
+        const close = j && j.loss <= 6;
+        say(h('div', h('b', close ? `${mv.san} is playable, but not the best.` : `${mv.san} is not the best move.`),
+          h('div.small', close ? 'A stronger move exists. Look at your scan again.' : 'Check what your scan found: does this move use a check, a capture, a threat or an activation?')), close ? '' : 'bad');
+        prompt.replaceChildren(h('div.task-ask', icon('info', 18), h('span', 'Try again, or see what was wrong with that move.')));
+        extra.replaceChildren(h('div.card', whyNotPanel({ ctx, fen, uci, bestUci })));
+        busy = false;
+        actions.replaceChildren(
+          h('button.btn.primary', { onclick: () => { extra.replaceChildren(); ready(); } }, icon('undo', 15), 'Try again'),
+          h('button.btn', { onclick: () => showBest(true) }, icon('eye', 16), 'Show the best move'));
+      }
+      return true;
+    }
+    ready();
   }
 
   /* ------------------------------------------------ game */
@@ -195,7 +287,7 @@ export function eyeTrainer(root, ctx, back) {
       if (chess.turn() !== me) return reply();
       board.clearOverlays();
       // the opening move has nothing to scan
-      if (full && moves >= 1) { const t = ++token; runScan(ui, chess, () => { if (live(t)()) myMove(); }, live(t)); } else { drawRail(-1); myMove(); }
+      if (full && moves >= 1) { const t = ++token; runScan(ui, chess, (scores, facts) => { if (live(t)()) { extra.replaceChildren(scanSummaryCard(facts)); myMove(); } }, live(t)); } else { drawRail(-1); myMove(); }
     }
     async function play(m) {
       if (chess.turn() !== me) return false;

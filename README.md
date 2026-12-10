@@ -135,3 +135,12 @@ Regenerate: `node scripts/build-repertoire.mjs <course ids…>` then `node scrip
 ## Middlegame Masterclass
 
 Learn → Middlegames now has a Masterclass: Kasparov (attackers must outnumber defenders — with a live attack meter), Fischer, Morphy, Tal, Carlsen, Nakamura, opposite-side castling, and a "stuck after the opening" six-step plan. Data: `js/data/masterclass.js`, meter: `js/attackcount.js`.
+
+
+## Added in this update
+- **Key 5**: every opening shows its five most important lines (gold star badge); learn them, drill them, or repeat them x3 (`js/keylines.js`, checked by `scripts/verify-keylines.mjs`, see KEY-LINES-REVIEW.md).
+- **Tournament prep** (`#/prep`, `js/prep.js`, `js/pages/prep.js`): pick 1 White + 2 Black openings, then drill their Key 5, the middlegame plans and tactics that go with them, and the key endgames. Includes a tournament date countdown and a schedule.
+- **Academy** (`js/data/academy.js`): Learn / See / Apply / Repeat / Check lessons for opposition, Lucena, Philidor, the minority attack, central breaks and opposite castling.
+- **Ask the coach** (`js/askcoach.js`, `js/explaindiff.js`): in the opening player, ask "why Rfc8 instead of Rac8?", "why not Nd7?", "what is the plan?".
+- **CCTA trainer** now lets you move after the scan and checks your move against the engine.
+- **Icons**: emoji are replaced by SVG icons at render time (`js/icons.js`, `css/polish.css`).

@@ -23,6 +23,8 @@ import { sanOf } from '../coach.js';
 import { explorer } from './explorer.js';
 import { studyPlan, TIERS } from '../openingorder.js';
 import { inRepertoire, addToRepertoire, removeFromRepertoire, setLineActive, lineIsActive } from '../myrep.js';
+import { keyFive, keyRank } from '../keylines.js';
+import { askCoach } from '../askcoach.js';
 
 export const lineStats = (courseId, li) => (store.get().lessons.openings[courseId] || { lines: {} }).lines[li] || { n: 0, ok: 0 };
 export function courseProgress(course) {
@@ -62,7 +64,26 @@ export function openingCourse(root, ctx, course, back) {
       h('div.row.nowrapr.mb', h('div.course-icon', course.icon), h('div.grow', h('h2', { style: { margin: 0 } }, course.name), h('div.small.muted', course.tagline)), h('span.tag', course.side === 'w' ? 'As White' : 'As Black')),
       (repBarEl = repBar()),
       h('div.card.flat.mb', h('div.row.between', h('b', 'Key ideas'), h('span.xs.muted', `${Math.round(p * 100)}% learned`)), h('ul.ex-list.small', { style: { margin: '6px 0 0', paddingLeft: '18px' } }, course.ideas.map((i) => h('li', i))), h('div.mt', progress(p, { height: 6 }))));
-    body.replaceChildren(mapNote(), course.deep ? deepGuide() : null, startCard(), variationList());
+    body.replaceChildren(mapNote(), course.deep ? deepGuide() : null, keyFiveCard(), startCard(), variationList());
+  }
+
+
+  /** The five variations to know cold: learn them, then drill them again and again. */
+  function keyFiveCard() {
+    const five = keyFive(course);
+    const idx = five.map((k) => k.li), keys = five.map((k) => k.key);
+    const learned = idx.filter((i) => lineStats(course.id, i).ok >= 1).length;
+    const row = (k) => h('div.key-row', { onclick: () => { st.li = k.li; start('learn'); } },
+      h('span.key-badge.big', icon('keystar', 16), h('i', String(k.rank))),
+      h('div.grow', h('b', k.label), h('div.xs.muted', k.why), h('div.opening-moves.xs', sansText(parseLine(course.lines[k.li].moves).map((x) => x.san), 12))),
+      mastery(k.li));
+    return h('div.card.mb.key-five',
+      h('div.row.between.nowrapr', h('div.row.tight.nowrapr', icon('keystar', 20), h('b', `The Key 5`)), h('span.xs.muted', `${learned} of ${five.length} learned`)),
+      h('div.small.muted.mt-s', `Know these five variations of the ${course.name} cold and you are ready for most of what you will meet. Learn them in order, then drill them on repeat until the moves are automatic.`),
+      h('div.key-list.mt-s', ...five.map(row)),
+      h('div.row.mt', h('button.btn.primary', { onclick: () => learnSet(idx) }, icon('play', 16), 'Learn the Key 5'),
+        h('button.btn', { onclick: () => start('drill', { only: idx }) }, icon('zap', 16), 'Drill the Key 5'),
+        h('a.btn', { href: `#/repertoire/drill?mode=repeat&c=${course.id}&line=${keys.join(',')}&reps=3`, title: 'Each key line three times in a row, from memory' }, icon('repeat', 16), 'Repeat x3')));
   }
 
   /** Where this course sits on the repertoire map: what it answers and which other courses complete the picture. */
@@ -115,9 +136,10 @@ export function openingCourse(root, ctx, course, back) {
       const inRep = inRepertoire(course.id) && lineIsActive(course, i);
       const rep = h('button.icon-btn.sm.line-pick', { type: 'button', 'aria-pressed': String(inRep), title: inRep ? 'In my repertoire: tap to remove' : 'Add this line to my repertoire',
         onclick: (e) => { e.stopPropagation(); const on = !(inRepertoire(course.id) && lineIsActive(course, i)); setLineActive(course.id, i, on); toast(on ? `Added to your repertoire: ${l.name}` : `Removed: ${l.name}`, on ? 'good' : undefined);
-          rep.replaceChildren(icon(on ? 'star' : 'plus', 16)); rep.setAttribute('aria-pressed', String(on)); const nb = repBar(); repBarEl.replaceWith(nb); repBarEl = nb; } }, icon(inRep ? 'star' : 'plus', 16));
-      return h('div.card.var-row', { class: i === plan.main ? 'is-main' : '', onclick: () => { st.li = i; start('learn'); } },
-        h('div.row.between.nowrapr', h('div.row.tight.nowrapr', rep, h('b.var-name', (l.trap ? '🪤 ' : '') + l.name)), mastery(i)),
+          rep.replaceChildren(icon(on ? 'check' : 'plus', 16)); rep.setAttribute('aria-pressed', String(on)); const nb = repBar(); repBarEl.replaceWith(nb); repBarEl = nb; } }, icon(inRep ? 'check' : 'plus', 16));
+      const kr = keyRank(course, i);
+      return h('div.card.var-row', { class: (i === plan.main ? 'is-main' : '') + (kr ? ' is-key' : ''), onclick: () => { st.li = i; start('learn'); } },
+        h('div.row.between.nowrapr', h('div.row.tight.nowrapr', rep, kr ? h('span.key-badge', { title: `Key variation ${kr} of 5: know this one cold` }, icon('keystar', 14), h('i', String(kr))) : null, h('b.var-name', (l.trap ? '🪤 ' : '') + l.name)), mastery(i)),
         br ? h('div.xs.var-branch', br.text) : null,
         h('div.opening-moves', sansText(parseLine(l.moves).map((x) => x.san), i === plan.main ? 16 : 10)),
         h('div.row.mt-s.tight', ...[['Watch', 'watch'], ['Learn', 'learn'], ['Practice', 'practice']].map(([t, m]) => h('span.chip', { onclick: (e) => { e.stopPropagation(); st.li = i; start(m); } }, t)), h('span.xs.muted', `${lineStats(course.id, i).n} attempts`)));
@@ -187,6 +209,21 @@ export function openingCourse(root, ctx, course, back) {
     const say = h('div');
     const choices = h('div.variation-chips');
     const stageBox = h('div.stage-box');
+    // "Ask the coach": why this move, why not that one, which rook — answered from the board and checked by the engine
+    const uciFromSan = (fen, san) => { try { const m = new Chess(fen).move(san); return m.from + m.to + (m.promotion || ''); } catch (e) { return null; } };
+    const asker = askCoach({ ctx, board,
+      getFens: () => {
+        const out = [chess.fen()]; const hist = chess.history({ verbose: true });
+        if (hist.length) { const c = new Chess(); hist.slice(0, -1).forEach((m) => c.move(m)); out.push(c.fen()); }
+        return out;
+      },
+      getBook: () => {
+        const out = []; const fen = chess.fen();
+        for (const c of (node && node.children) || []) { const u = uciFromSan(fen, c.san); if (u) out.push({ fen, uci: u, san: c.san }); }
+        const hist = chess.history({ verbose: true });
+        if (hist.length) { const c = new Chess(); hist.slice(0, -1).forEach((m) => c.move(m)); out.push({ fen: c.fen(), uci: hist[hist.length - 1].from + hist[hist.length - 1].to + (hist[hist.length - 1].promotion || ''), san: hist[hist.length - 1].san }); }
+        return out;
+      } });
     const title = h('div.row.between', h('b', mode === 'drill' ? 'Drill' : course.lines[lineIdx].name), h('span.tag.accent', mode === 'watch' ? 'Watching' : mode === 'learn' ? 'Learning' : mode === 'drill' ? 'Drill' : 'Practice'));
     const stat = h('div.small.muted');
     const ctrl = h('div.row');
@@ -195,12 +232,13 @@ export function openingCourse(root, ctx, course, back) {
     document.body.classList.add('in-learn');
     root.replaceChildren(h('div.row.between.learn-top', h('button.back', { onclick: () => { alive = false; draw(); root.replaceChildren(head, body); } }, icon('left', 16), course.name), sel),
       h('div.game-layout.learn-layout', boardCol,
-        h('div.side-col', h('div.card', title, say, choices), stageBox, h('div.learn-actions', ctrl))));
+        h('div.side-col', h('div.card', title, say, choices), stageBox, asker.el, h('div.learn-actions', ctrl))));
     const bubble = (txt, kind = '') => { if (!txt) return; const b = h('div.say', { class: kind }, txt); say.prepend(b); while (say.children.length > 4) say.lastChild.remove(); revealBelow(b); };
     const show = (mv, anim = true) => { board.setPosition(chess.fen(), { lastMove: mv ? { from: mv.from, to: mv.to } : null, animate: anim && mv ? [{ from: mv.from, to: mv.to }] : false, check: checkSquare(chess) }); drawStage(); };
     /** The stage plan card: built from the position on the board, so it never describes a move that was already played.
      *  Watch and Learn show it as you go; Practice and Drill hold it back until the line is finished (it would give the answers away). */
     function drawStage() {
+      asker.refresh();
       if (!(mode === 'watch' || mode === 'learn' || finished)) { stageBox.replaceChildren(); return; }
       if (!chess.history().length) { stageBox.replaceChildren(); return; }
       let sp; try { sp = stagePlan(chess.fen(), learnerSide); } catch (e) { sp = null; }
@@ -470,7 +508,7 @@ export function openingCourse(root, ctx, course, back) {
       stat.textContent = `Mistakes: ${mistakes}`;
     }
     restart();
-    return () => { alive = false; board.destroy(); };
+    return () => { alive = false; asker.destroy(); board.destroy(); };
   }
 
   draw();

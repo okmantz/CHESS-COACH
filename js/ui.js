@@ -1,5 +1,6 @@
 // Small DOM + UI helpers (no framework).
 import { avatarEl } from './avatars.js';
+import { EXTRA, glyphParts, hasGlyph } from './icons.js';
 // DOM's append/prepend/replaceChildren turn null/false/undefined into the literal text "null"/"false".
 // Many views pass `cond ? node : null`, so make those methods skip empty values (h() already does).
 if (typeof Element !== 'undefined' && !Element.prototype.__nullSafe) {
@@ -29,7 +30,15 @@ export function h(tag, props, ...kids) {
     else if (k in el && k !== 'list' && k !== 'type' && typeof v !== 'string') el[k] = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
-  const add = (k) => { if (k == null || k === false) return; if (Array.isArray(k)) k.forEach(add); else el.append(k instanceof Node ? k : document.createTextNode(String(k))); };
+  const add = (k) => {
+    if (k == null || k === false) return;
+    if (Array.isArray(k)) { k.forEach(add); return; }
+    if (k instanceof Node) { el.append(k); return; }
+    const str = String(k);
+    // emoji and chess glyphs become crisp vector icons (js/icons.js); the rest stays text
+    if (hasGlyph(str)) { for (const part of glyphParts(str)) el.append(typeof part === 'string' ? document.createTextNode(part) : glyphNode(part)); return; }
+    el.append(document.createTextNode(str));
+  };
   kids.forEach(add);
   return el;
 }
@@ -86,13 +95,18 @@ const ICONS = {
   swords: '<polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/><line x1="13" y1="19" x2="19" y2="13"/><line x1="16" y1="16" x2="20" y2="20"/><line x1="19" y1="21" x2="21" y2="19"/>',
   sparkle: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.7 1.8L21.5 17.5l-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z"/>',
 };
+/** The node for one glyph token from icons.js: a piece silhouette or a line icon that scales with the text. */
+export function glyphNode(part) {
+  if (part.piece) { const sp = document.createElement('span'); sp.className = `pc pc-${part.piece}`; sp.setAttribute('aria-hidden', 'true'); return sp; }
+  return icon(part.name, '1.15em', 'emo-ic');
+}
 export function icon(name, size = 20, cls = '') {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', size); s.setAttribute('height', size);
   s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2');
   s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round');
   s.setAttribute('class', 'icon ' + cls); s.setAttribute('aria-hidden', 'true');
-  s.innerHTML = ICONS[name] || '';
+  s.innerHTML = ICONS[name] || EXTRA[name] || '';
   return s;
 }
 

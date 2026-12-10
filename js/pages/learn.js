@@ -1,5 +1,6 @@
 import * as store from '../store.js';
 import { h, icon, progress, pageHead } from '../ui.js';
+import { ACADEMY, ACADEMY_PARTS, academyById } from '../data/academy.js';
 import { OPENINGS, courseById, parseLine } from '../data/openings.js';
 import { ENDGAMES, ENDGAME_CATS, endgameById } from '../data/endgames.js';
 import { MIDDLEGAMES, middlegameById } from '../data/middlegames.js';
@@ -60,6 +61,10 @@ export default async function learnPage(view, ctx) {
   if (track === 'openings') {
     if (id && courseById(id)) { teardown = openingCourse(root, ctx, courseById(id), toHub('openings')); return () => teardown(); }
     root.append(learnNav('openings'), openingList()); return;
+  }
+  if (track === 'academy') {
+    if (id && academyById(id)) { const l = academyById(id); const k = ACADEMY.indexOf(l); teardown = lessonPlayer(root, ctx, { track: 'academy', lesson: l, back: () => ctx.navigate(l.part === 0 ? '#/learn/endgames' : '#/learn/middlegames'), backLabel: l.part === 0 ? 'Endgames' : 'Middlegames', nextLesson: ACADEMY[k + 1] && ACADEMY[k + 1].part === l.part ? ACADEMY[k + 1] : null }); return () => teardown(); }
+    ctx.navigate('#/learn'); return;
   }
   if (track === 'endgames') {
     if (id && endgameById(id)) { teardown = guidedLesson(root, ctx, 'endgames', endgameById(id), toHub('endgames')); return () => teardown(); }
@@ -144,7 +149,7 @@ export default async function learnPage(view, ctx) {
         h('div.row.nowrapr', h('div.course-icon.big', '🎓'), h('div.grow', h('div.eyebrow', bs >= 1 ? 'Course complete' : bs > 0 ? 'Continue' : 'Start here'), h('h2', { style: { margin: '2px 0 4px' } }, 'How to Play Chess'), h('div.small.muted.hero-text', 'New to chess? A step-by-step course from how the pieces move to the three golden rules: control the centre, develop your pieces, connect your rooks.')), h('span.btn.primary.hero-btn', bs > 0 ? 'Continue' : 'Begin', icon('right', 16))),
         h('div.mt', progress(bs, { height: 6 })), h('div.xs.muted.mt-s', `${BASICS.filter((b) => done('basics', b.id)).length} of ${BASICS.length} lessons`)),
       pathCard(),
-      repHubCard(),
+      repHubCard(), prepCard(),
       h('h3.mt', 'Courses'),
       h('div.tile-grid',
         tile('👑', 'Grandmasters', 'Play like Tal, Alekhine, Kasparov and more: their rules and setups.', null, '#/learn/masters', `${MASTERS.length} players`),
@@ -171,6 +176,10 @@ export default async function learnPage(view, ctx) {
     const st = repertoireStatus();
     return h('a.card.click.mt.rep-banner', { href: '#/repertoire' }, h('div.row.nowrapr', h('div.course-icon', '🎯'),
       h('div.grow', h('b', 'My repertoire'), h('div.small.muted', st.list.length ? `${st.list.length} opening${st.list.length === 1 ? '' : 's'} · ${st.due} due · ${st.new} new` : 'Pick the openings you play (Vienna, Dragon, King\u2019s Indian…) and drill them')), st.due ? h('span.tag.warn', `${st.due} due`) : icon('right', 18)));
+  }
+  function prepCard() {
+    return h('a.card.click.mt.rep-banner', { href: '#/prep' }, h('div.row.nowrapr', h('div.course-icon', '🏆'),
+      h('div.grow', h('b', 'Tournament prep'), h('div.small.muted', 'Your Key 5 openings, the middlegames they lead to, and the key endgames. Come back before every event.')), icon('right', 16)));
   }
   function pathCard() {
     const n = currentRung(), t = tier(n), pf = progressFor(n);
@@ -216,8 +225,12 @@ export default async function learnPage(view, ctx) {
   }
 
   function openingList() { return openingHub({ crumb, searchInput }); }
+  function academyBlock(part) {
+    const list = ACADEMY.filter((l) => l.part === part);
+    return h('div.mb', h('h3', ACADEMY_PARTS[part]), h('div.small.muted.mb', 'Learn the idea, see it, apply it, repeat on new positions, then check what stuck.'), h('div.grid.g2', list.map((l) => h('a.card.click.lesson-row', { href: `#/learn/academy/${l.id}` }, h('div.row.nowrapr', h('div.course-icon', l.icon), h('div.grow', h('b', l.name), h('div.xs.muted.clamp2', l.summary), h('div.xs.faint', `${l.level} · ${l.time}`)), done('academy', l.id) ? icon('check', 18) : icon('right', 16))))));
+  }
   function endgameList() {
-    return h('div', crumb('Endgames', `${ENDGAMES.length} lessons`, frac(ENDGAMES, 'endgames')), ...ENDGAME_CATS.map((cat) => h('div.mb', h('h3', cat), h('div.grid.g2', ENDGAMES.filter((e) => e.cat === cat).map((e) => h('a.card.click.lesson-row', { href: `#/learn/endgames/${e.id}` }, h('div.row.nowrapr', h('div.course-icon', e.icon), h('div.grow', h('b', e.name), h('div.xs.muted.clamp2', e.summary)), done('endgames', e.id) ? h('span.tag.good', 'Done') : h('span.tag', e.level))))))));
+    return h('div', crumb('Endgames', `${ENDGAMES.length} lessons`, frac(ENDGAMES, 'endgames')), academyBlock(0), ...ENDGAME_CATS.map((cat) => h('div.mb', h('h3', cat), h('div.grid.g2', ENDGAMES.filter((e) => e.cat === cat).map((e) => h('a.card.click.lesson-row', { href: `#/learn/endgames/${e.id}` }, h('div.row.nowrapr', h('div.course-icon', e.icon), h('div.grow', h('b', e.name), h('div.xs.muted.clamp2', e.summary)), done('endgames', e.id) ? h('span.tag.good', 'Done') : h('span.tag', e.level))))))));
   }
   function middlegameList() {
     const ftDone = FASTTRACK.filter((l) => done('middlegames', l.id)).length;
@@ -227,6 +240,7 @@ export default async function learnPage(view, ctx) {
     return h('div', crumb('Middlegames', `${FASTTRACK.length} fast-track · ${MASTERCLASS.length} masterclass · ${MIDDLEGAMES.length} scenarios`, frac(MIDDLEGAMES.concat(FASTTRACK, MASTERCLASS), 'middlegames')),
       h('div.card.mg-hero', h('div.eyebrow', 'Fast-Track + Masterclass'), h('h3.m0', 'Fix your middlegame — then master it'), h('p.muted.small', 'Start with one routine: what changed, worst piece, pawn-structure plan. Then the Masterclass: breaks, outposts, prophylaxis, the IQP, the Greek Gift, and how Morphy, Fischer, Kasparov, Carlsen, Tal and Nakamura actually play the middlegame.'),
         h('div.row', nextFt ? h('a.btn.primary', { href: `#/learn/middlegames/${nextFt.id}` }, ftDone ? `Continue: ${nextFt.name}` : 'Start lesson 1') : h('a.btn.primary', { href: '#/learn/middlegames/gym' }, 'Train in the Gym'), h('span.small.muted', `${ftDone}/${FASTTRACK.length} lessons`))),
+      academyBlock(1),
       h('h3', '1. Fast-Track lessons'), h('div.grid.g2.mb', FASTTRACK.map((l, i) => row(l, `#/learn/middlegames/${l.id}`, `${i + 1}`))),
       h('h3', '2. Masterclass: think like the greats'), h('div.small.muted.mb', 'Kasparov, Fischer, Morphy, Tal, Carlsen and Nakamura — one idea each, on real positions, with the attacker/defender meter.'),
       ...MASTER_PARTS.flatMap((pt, pi) => [h('div.xs.muted', pt), h('div.grid.g2.mb', MASTERCLASS.filter((l) => l.part === pi).map((l) => row(l, `#/learn/middlegames/${l.id}`, l.time)))]),

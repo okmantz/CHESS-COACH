@@ -40,7 +40,7 @@ export default async function trainPage(view, ctx) {
   view.replaceChildren(root);
   const hub = () => { teardown(); teardown = () => {}; root.replaceChildren(hubView(ctx)); };
   if (mode === 'hub') hub();
-  else if (mode === 'puzzles') teardown = puzzleRunner(root, ctx, { theme: ctx.query.theme || null, count: +ctx.query.n || 0 }, hub);
+  else if (mode === 'puzzles') teardown = puzzleRunner(root, ctx, { theme: ctx.query.theme || null, count: +ctx.query.n || 0 }, ctx.query.from === 'prep' ? () => ctx.navigate('#/prep') : hub);
   else if (mode === 'rush') teardown = rushRunner(root, ctx, hub);
   else if (mode === 'eye') teardown = eyeTrainer(root, ctx, () => ctx.navigate('#/train'));
   else if (mode === 'safe') teardown = safeDrill(root, ctx, () => ctx.navigate('#/train'));
@@ -148,7 +148,7 @@ function puzzleBoardUI(ctx) {
 /* adaptive selection --------------------------------------------------- */
 function pickPuzzle(theme, exclude, targetShift = 0) {
   const s = store.get().puzzles;
-  const pool = withId.filter((p) => (!theme || p.t.includes(theme)) && !exclude.has(p.id));
+  const pool = withId.filter((p) => (!theme || theme.split(',').some((t) => p.t.includes(t))) && !exclude.has(p.id));
   if (!pool.length) return null;
   const target = s.rating + targetShift;
   const fresh = pool.filter((p) => !s.seen[p.id]);
@@ -245,7 +245,7 @@ function puzzleRunner(root, ctx, cfg, back) {
     root.replaceChildren(h('div.card.center', h('div', { style: { fontSize: '44px' } }, solvedHere >= done * 0.7 ? '🎯' : '💪'), h('h2', `${solvedHere} of ${done} solved cleanly`), h('p.muted', 'The coach adjusts the next puzzles to your results.'),
       h('div.row', { style: { justifyContent: 'center' } }, h('button.btn.primary', { onclick: () => { done = 0; solvedHere = 0; used.clear(); root.replaceChildren(...[]); teardownAndRestart(); } }, 'Another set'), h('button.btn', { onclick: back }, 'Done'))));
   }
-  const teardownAndRestart = () => { alive = false; ctx.navigate(`#/train/puzzles?${theme ? 'theme=' + theme + '&' : ''}n=${cfg.count || 5}`); location.reload(); };
+  const teardownAndRestart = () => { alive = false; ctx.navigate(`#/train/puzzles?${theme ? 'theme=' + theme + '&' : ''}n=${cfg.count || 5}${ctx.query.from ? '&from=' + ctx.query.from : ''}`); location.reload(); };
   next();
   return () => { alive = false; clearAfter(); ui.board.destroy(); };
 }
