@@ -17,7 +17,7 @@ export const CONFIG = {
   'caro-kann': { premise: 'e4 c6 d4 d5', prefer: ['dxe4', 'Bf5', 'Nd7', 'Ngf6', 'e6', 'Be7', 'h6', 'Bg6', 'O-O', 'Qc7', 'c5'] },
   scandinavian: { premise: 'e4 d5', keep: ['Qa5'], prefer: ['Qxd5', 'Qa5', 'Nf6', 'c6', 'Bf5', 'e6', 'Bg4', 'Nc6', 'O-O-O', 'Bb4'] },
   qgd: { premise: 'd4 d5 c4 e6', prefer: ['Nf6', 'Be7', 'O-O', 'Nbd7', 'c6', 'h6', 'dxc4', 'b6', 'Bb7', 'Ne4', 'c5'] },
-  'kings-indian': { premise: 'd4 Nf6 c4 g6', focus: true, prefer: ['Bg7', 'd6', 'O-O', 'e5', 'Nc6', 'Nbd7', 'c5', 'f5', 'exd4', 'Ne8', 'Nh5', 'a6', 'Re8', 'Qe8', 'c6', 'Na6', 'Qe7', 'Ne7', 'Rb8', 'b5', 'a5'] },
+  'kings-indian': { premise: 'd4 Nf6 c4 g6', focus: true, prefer: ['Bg7', 'd6', 'O-O', 'e5', 'Nc6', 'Nbd7', 'c5', 'f5', 'exd4', 'Ne8', 'a6', 'Re8', 'Qe8', 'c6', 'Na6', 'Qe7', 'Ne7', 'Rb8', 'b5', 'a5'] },
   scotch: { premise: 'e4 e5 Nf3 Nc6 d4', prefer: ['Nxd4', 'Bc4', 'Nxc6', 'Nb3', 'O-O', 'Nc3', 'Be3', 'Qd2', 'Qe2', 'h3'] },
   vienna: { premise: 'e4 e5 Nc3', focus: true, prefer: ['Bc4', 'Nf3', 'd3', 'O-O', 'Nxe5', 'Qh5', 'Bb3', 'd4', 'g3', 'Bg2', 'Nd5', 'h3', 'Qf3'] },
   'vienna-gambit': { premise: 'e4 e5 Nc3 Nf6 f4', focus: true, prefer: ['fxe5', 'Nf3', 'd4', 'e5', 'Qe2', 'Bc4', 'Bd3', 'O-O', 'Nxe5', 'Nxe4', 'd3', 'Bxf4', 'Qf3', 'Ne2', 'Be3'] },
