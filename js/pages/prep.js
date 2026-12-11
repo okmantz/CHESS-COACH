@@ -3,7 +3,8 @@
 //   #/prep/openings     stage 1: the Key lines of your tournament openings
 //   #/prep/middlegame   stage 2: plans, practice positions from those lines, tactics and lessons
 //   #/prep/endgames     stage 3: every endgame, shuffled
-// A run walks through the three stage pages in order. Every row is a checklist item: it ticks itself when you do the thing
+// A run walks through the three stages in order. Each stage page has ONE big button that plays the whole stage (see P.flowSteps);
+// the checklist underneath is optional detail. Every row is a checklist item: it ticks itself when you do the thing
 // (drill the line, play the position, solve the puzzles, win the endgame) and you can always tick it by hand.
 import * as store from '../store.js';
 import { h, icon, progress, pageHead } from '../ui.js';
@@ -21,7 +22,7 @@ export default async function prepPage(view, ctx) {
   const slug = ctx.params[0] || null;
   const stage = slug ? P.stageBySlug(slug) : null;
   if (slug && !stage) { ctx.navigate('#/prep'); return; }
-  let editing = false;
+  let editing = false, jumped = false;
 
   const draw = () => (stage ? drawStage() : drawHome());
 
@@ -99,7 +100,7 @@ export default async function prepPage(view, ctx) {
         h('div.col.tight',
           rs.complete
             ? h('button.btn.primary', { onclick: () => { P.finishSession(); draw(); } }, icon('check', 16), 'Finish run')
-            : h('a.btn.primary', { href: P.stageHref(rs.next) }, icon('play', 16), `Continue: ${P.STAGE_INFO[rs.next].label}`),
+            : h('a.btn.primary', { href: `${P.stageHref(rs.next)}?go=resume` }, icon('play', 16), `Continue: ${P.STAGE_INFO[rs.next].label}`),
           h('button.btn.small', { onclick: () => { P.endRun(); draw(); } }, 'End run'))));
   }
 
@@ -116,11 +117,13 @@ export default async function prepPage(view, ctx) {
         h('button.btn.primary.block', {
           onclick: () => {
             if (rs && !window.confirm('A run is already in progress. Start a new one and clear its ticks?')) return;
-            P.startRun(id); ctx.navigate(P.stageHref('open'));
+            P.startRun(id);
+            const go = P.stageStartHref('open', id, list);
+            ctx.navigate(go || P.stageHref('open'));
           },
         }, icon('play', 16), `Start ${m.label.toLowerCase()}`));
     };
-    return h('div.mt', h('h3.m0', 'Start a run'), h('div.small.muted.mb', 'One button: openings, then middlegame, then endgames.'), h('div.tp-runs', card('warmup'), card('quick'), card('full')));
+    return h('div.mt', h('h3.m0', 'Start a run'), h('div.small.muted.mb', 'One button starts your openings. Tap Next after each part: middlegame, then endgames.'), h('div.tp-runs', card('warmup'), card('quick'), card('full')));
   }
 
   function practiceCards(list, r) {
@@ -150,6 +153,12 @@ export default async function prepPage(view, ctx) {
     }
     P.ensureSession();
     const mode = P.currentMode();
+    // coming back from a finished step: carry on with the next one without another tap
+    if (ctx.query.go && !jumped) {
+      jumped = true;
+      const step = P.nextFlowStep(stage, mode, list);
+      if (step && step.id !== ctx.query.go) { ctx.navigate(step.href); return; }
+    }
     const st = P.stageStatus(stage, mode, list);
     const rs = P.runStatus(list);
     const body = stage === 'open' ? openingsBody(st, mode, list) : stage === 'mid' ? middleBody(st, mode, list) : endBody(st, mode, list);
@@ -157,10 +166,27 @@ export default async function prepPage(view, ctx) {
       pageHead(info.label, { eyebrow: rs ? `${P.MODES[rs.mode].label} run · step ${info.n} of 3` : `Tournament prep · ${P.MODES[mode].label}`, sub: info.sub, back: { href: '#/prep', label: 'Tournament prep' } }),
       rs ? h('div.tp-steps', rs.stages.map((s) => h('a.tp-pill' + (s.complete ? '.done' : s.stage === stage ? '.now' : ''), { href: P.stageHref(s.stage) }, s.complete ? icon('check', 12) : String(P.STAGE_INFO[s.stage].n), ' ', P.STAGE_INFO[s.stage].label))) : null,
       sizeBar(mode, list),
-      h('div.card.tp-summary', h('div.row.between', h('b', `${st.done} of ${st.required} done`), st.complete ? h('span.tag.good', 'Complete') : h('span.tag', 'In progress')), h('div.mt-s', progress(st.pct, { height: 8 })), h('div.xs.muted.mt-s', 'Items tick themselves when you do them. You can also tap a box to tick it yourself.')),
-      body,
+      launchCard(st, mode, list),
+      h('details.card.tp-details', h('summary', h('b', 'The checklist'), h('span.xs.muted', ` ${st.done} of ${st.required} done: tap to see each item or practise one on its own`)),
+        h('div.xs.muted.mb', 'Items tick themselves when you do them. You can also tap a box to tick it yourself.'), body),
       footer(st, rs, list));
   }
+
+  /** The one big button of a stage: plays everything in it, one part after another. */
+  function launchCard(st, mode, list) {
+    const info = P.STAGE_INFO[stage];
+    const steps = P.flowSteps(stage, mode, list);
+    const href = P.stageStartHref(stage, mode, list);
+    const started = st.done > 0 && !st.complete;
+    const label = st.complete ? `Do ${info.label.toLowerCase()} again` : started ? `Continue ${info.label.toLowerCase()}` : `Start ${info.label.toLowerCase()}`;
+    return h('div.card.tp-launch',
+      h('div.row.between.nowrapr', h('div.grow', h('div.eyebrow', `${P.MODES[mode].label} · about ${stageMinutes(mode)} min`), h('div.small', P.stageContents(stage, mode, list))), st.complete ? h('span.tag.good', 'Complete') : h('span.tag', `${st.done}/${st.required}`)),
+      h('div.mt-s', progress(st.pct, { height: 8 })),
+      href ? h('a.btn.primary.block.big.mt', { href }, icon('play', 18), label) : h('div.small.muted.mt', 'Nothing to practise yet.'),
+      steps.length > 1 ? h('div.xs.muted.mt-s', 'In order: ' + steps.map((x) => x.label.toLowerCase()).join(', then ') + '.') : null);
+  }
+  /** Rough minutes for one stage: the whole run's time split by what the stage is worth. */
+  const stageMinutes = (mode) => { const m = P.MODES[mode].min; return Math.max(3, Math.round(m * (stage === 'open' ? 0.4 : stage === 'mid' ? 0.4 : 0.2))); };
 
   function sizeBar(mode, list) {
     const opt = (id) => h('button.seg' + (mode === id ? '.on' : ''), { onclick: () => { P.setMode(id); draw(); } }, h('b', P.MODES[id].label), h('span.xs', `${P.MODES[id].min} min`));
@@ -262,14 +288,15 @@ export default async function prepPage(view, ctx) {
     const info = P.STAGE_INFO[stage];
     const next = P.nextStage(stage);
     const markBtn = h('button.btn' + (st.complete && !st.manualDone ? '' : ''), { onclick: () => { P.setStageDone(stage, !st.manualDone); draw(); } }, icon('check', 16), st.manualDone ? `Undo "${info.label} done"` : st.complete ? `${info.label} complete` : `Mark ${info.label.toLowerCase()} as done`);
-    const bits = [markBtn];
+    const bits = [];
     if (rs) {
       if (next) bits.push(h('a.btn' + (st.complete ? '.primary' : ''), { href: P.stageHref(next) }, `Next: ${P.STAGE_INFO[next].label}`, icon('right', 16)));
       else bits.push(rs.complete ? h('button.btn.primary', { onclick: () => { P.finishSession(); ctx.navigate('#/prep'); } }, icon('check', 16), 'Finish run') : h('a.btn', { href: '#/prep' }, 'Back to prep'));
+      bits.push(markBtn);
     } else {
-      bits.push(h('a.btn.primary', { href: '#/prep' }, 'Back to Tournament prep'));
+      bits.push(h('a.btn.primary', { href: '#/prep' }, 'Back to Tournament prep'), markBtn);
     }
-    return h('div.card.tp-finish', h('p', st.complete ? `${info.label} done. Nice work.` : 'Finish the items above, or mark the stage done when you are happy.'), h('div.row', bits));
+    return h('div.card.tp-finish', h('p', st.complete ? `${info.label} done. Nice work.` : 'Use the big button above to play this stage, or mark it done when you are happy.'), h('div.row', bits));
   }
 
   const onVis = () => draw();

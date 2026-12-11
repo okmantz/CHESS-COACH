@@ -71,8 +71,14 @@ export default async function learnPage(view, ctx) {
   if (track === 'endgames') {
     if (id === 'shuffle') {
       const fromPrep = ctx.query.from === 'prep';
+      const inRun = fromPrep && Prep.isRun();
       teardown = endgameShuffle(root, ctx, { ids: ctx.query.ids ? ctx.query.ids.split(',').filter(Boolean) : null, cat: ctx.query.cat || null,
-        back: fromPrep ? () => ctx.navigate('#/prep/endgames') : toHub('endgames'), backLabel: fromPrep ? 'Back to prep' : 'Endgames' });
+        back: fromPrep ? () => ctx.navigate('#/prep/endgames') : toHub('endgames'), backLabel: fromPrep ? 'Back to prep' : 'Endgames',
+        // the last stage of a run: the summary ends it
+        finish: inRun ? {
+          label: () => { const rs = Prep.runStatus(); return rs && rs.complete ? 'Finish run' : 'Back to prep'; },
+          run: () => { const rs = Prep.runStatus(); if (rs && rs.complete) { Prep.finishSession(); ctx.navigate('#/prep'); } else ctx.navigate('#/prep'); },
+        } : null });
       return () => teardown();
     }
     if (id && endgameById(id)) { teardown = guidedLesson(root, ctx, 'endgames', endgameById(id), toHub('endgames')); return () => teardown(); }
@@ -88,6 +94,9 @@ export default async function learnPage(view, ctx) {
         back: fromPrep ? () => ctx.navigate('#/prep/middlegame') : toHub('middlegames'),
         courses: courses.length ? courses : null,
         onRound: fromPrep ? ({ courseId, score }) => Prep.recordGym(courseId, score) : null,
+        // a Tournament prep step: after `goal` rounds the panel offers "Continue" and the stage page moves on to the next part
+        goal: fromPrep && ctx.query.flow ? Math.max(1, +ctx.query.goal || 1) : 0,
+        onContinue: fromPrep && ctx.query.flow ? () => ctx.navigate(Prep.continueHref('mid', 'gym')) : null,
         counts: () => (Prep.session() || {}).gym || {},
         ideasFor: courses.length ? (id2) => { const c = courseById(id2); return c ? Prep.middlegameFor(c).ideas : []; } : null,
       });
@@ -95,7 +104,12 @@ export default async function learnPage(view, ctx) {
     }
     if (id && masterById(id)) { const l = masterById(id); const k = MASTERCLASS.indexOf(l); const nx = MASTERCLASS[k + 1]; teardown = lessonPlayer(root, ctx, { track: 'middlegames', lesson: l, back: toHub('middlegames'), backLabel: 'Middlegames', nextLesson: nx ? { name: nx.name, href: `#/learn/middlegames/${nx.id}` } : { name: 'Middlegame Gym', href: '#/learn/middlegames/gym' } }); return () => teardown(); }
     if (id && fastTrackById(id)) { const l = fastTrackById(id); const k = FASTTRACK.indexOf(l); const nx = FASTTRACK[k + 1]; teardown = lessonPlayer(root, ctx, { track: 'middlegames', lesson: l, back: toHub('middlegames'), backLabel: 'Middlegames', nextLesson: nx ? { name: nx.name, href: `#/learn/middlegames/${nx.id}` } : { name: 'Middlegame Gym', href: '#/learn/middlegames/gym' } }); return () => teardown(); }
-    if (id && middlegameById(id)) { teardown = guidedLesson(root, ctx, 'middlegames', middlegameById(id), toHub('middlegames')); return () => teardown(); }
+    if (id && middlegameById(id)) {
+      const flowOn = ctx.query.from === 'prep' && ctx.query.flow;
+      teardown = guidedLesson(root, ctx, 'middlegames', middlegameById(id), flowOn ? () => ctx.navigate('#/prep/middlegame') : toHub('middlegames'),
+        flowOn ? { backLabel: 'Tournament prep', exitLabel: 'Tournament prep', next: { label: 'Continue your prep', run: () => ctx.navigate(Prep.continueHref('mid', `les:middlegames/${id}`)) } } : {});
+      return () => teardown();
+    }
     root.append(learnNav('middlegames'), middlegameList()); return;
   }
   root.append(learnNav(null), hub());

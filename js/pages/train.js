@@ -244,9 +244,11 @@ function puzzleRunner(root, ctx, cfg, back) {
   }
   function finishSet() {
     root.replaceChildren(h('div.card.center', h('div', { style: { fontSize: '44px' } }, solvedHere >= done * 0.7 ? '🎯' : '💪'), h('h2', `${solvedHere} of ${done} solved cleanly`), h('p.muted', 'The coach adjusts the next puzzles to your results.'),
-      h('div.row', { style: { justifyContent: 'center' } }, h('button.btn.primary', { onclick: () => { done = 0; solvedHere = 0; used.clear(); root.replaceChildren(...[]); teardownAndRestart(); } }, 'Another set'), h('button.btn', { onclick: back }, 'Done'))));
+      h('div.row', { style: { justifyContent: 'center' } },
+        ctx.query.flow && ctx.query.from === 'prep' ? h('button.btn.primary', { onclick: () => { alive = false; ctx.navigate('#/prep/middlegame?go=puz'); } }, icon('right', 16), 'Continue your prep') : null,
+        h('button.btn' + (ctx.query.flow ? '' : '.primary'), { onclick: () => { done = 0; solvedHere = 0; used.clear(); root.replaceChildren(...[]); teardownAndRestart(); } }, 'Another set'), h('button.btn', { onclick: back }, 'Done'))));
   }
-  const teardownAndRestart = () => { alive = false; ctx.navigate(`#/train/puzzles?${theme ? 'theme=' + theme + '&' : ''}n=${cfg.count || 5}${ctx.query.from ? '&from=' + ctx.query.from : ''}`); location.reload(); };
+  const teardownAndRestart = () => { alive = false; ctx.navigate(`#/train/puzzles?${theme ? 'theme=' + theme + '&' : ''}n=${cfg.count || 5}${ctx.query.from ? '&from=' + ctx.query.from : ''}${ctx.query.flow ? '&flow=1' : ''}`); location.reload(); };
   next();
   return () => { alive = false; clearAfter(); ui.board.destroy(); };
 }

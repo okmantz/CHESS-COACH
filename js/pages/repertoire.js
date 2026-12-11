@@ -5,6 +5,7 @@ import * as store from '../store.js';
 import { h, icon, progress, pageHead, toast } from '../ui.js';
 import { OPENINGS, courseById } from '../data/openings.js';
 import { repertoireDrill, MODE_INFO } from '../learn/repdrill.js';
+import * as Prep from '../prep.js';
 import { keyLineKeys } from '../keylines.js';
 import { addToRepertoire, removeFromRepertoire, setScope, repertoireStatus, repertoireCourses, inRepertoire, nextAction, drillStreak, scopeOf, activeLines, keysOf, lineState, statOf, setLineActive, lineIsActive } from '../myrep.js';
 import { studyPlan, TIERS } from '../openingorder.js';
@@ -26,7 +27,10 @@ export default async function repertoirePage(view, ctx) {
     const only = ctx.query.line ? ctx.query.line.split(',').filter(Boolean) : null;
     const reps = Math.max(1, Math.min(10, parseInt(ctx.query.reps, 10) || 3));
     const again = (m) => ctx.navigate(`#/repertoire/drill?mode=${m || mode}${ids ? `&c=${ids.join(',')}` : ''}${only ? `&line=${only.join(',')}` : ''}${mode === 'repeat' || only ? `&reps=${reps}` : ''}`);
-    teardown = repertoireDrill(root, ctx, { mode, ids, only, reps, back: () => ctx.navigate(ctx.query.from === 'prep' ? '#/prep/openings' : '#/repertoire'), again });
+    // inside a Tournament prep run the last screen leads on to the next stage
+    const inRun = ctx.query.from === 'prep' && Prep.isRun();
+    teardown = repertoireDrill(root, ctx, { mode, ids, only, reps, back: () => ctx.navigate(ctx.query.from === 'prep' ? '#/prep/openings' : '#/repertoire'), again,
+      next: inRun ? { label: `Next: ${Prep.STAGE_INFO[Prep.nextStage('open')].label}`, run: () => ctx.navigate(Prep.stageHref(Prep.nextStage('open'))) } : null });
     return () => teardown();
   }
   draw();
