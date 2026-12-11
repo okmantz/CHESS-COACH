@@ -88,3 +88,10 @@ Every learner move in all 44 courses (12,428 positions) was checked with Stockfi
 | vienna-gambit | 5…g5 6.d4 d5 7.h4 | 12.Nh5 | 12.gxf3 | 0.48 |
 
 Re-run the check any time: node scripts/verify-openings.mjs all 1500 40
+
+## King's Indian, Classical main line (checked again)
+
+The first King's Indian line ran `9.Be3 Re8 10.f3 Nh5 11.f4 Nf6`. Stockfish (depth 34-36): after 11.f4 the retreat ...Nf6 is clearly best (+0.41 against +0.90 or worse for every other move),
+but 10...Nh5 is only second best (+0.73 against +0.60 for 10...Nxd4) and 11.f4 is one of White's weaker replies, so the line taught a detour for nothing.
+It now runs `10...Nxd4 11.Bxd4 a5 12.Qd2 Bd7 13.Rf2 a4 14.Be3 Qe7`: every learner move is the engine's first or equal-first choice (the worst is 1 cp off), and each one has a written reason.
+Every other "knight goes out and straight back" sequence in the 44 courses was checked too: all are within 26 cp of the engine's choice.
