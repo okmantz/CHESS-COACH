@@ -352,6 +352,62 @@ export function openingsDrillLink(mode = currentMode(), list = tournamentList(),
   const ids = [...new Set(items.map((i) => i.course.id))];
   return drillHref(ids, items.map((i) => i.key), cfg.reps);
 }
+/* ---------------------------------------------------------------- one button per stage */
+// Each stage page has ONE start button. Behind it the stage is a short list of "flow steps" played one after another:
+//   Openings   : one drill of every Key line of the run size
+//   Middlegame : practice positions from all your openings, then the tactics, then the required lessons
+//   Endgames   : one shuffle of every endgame of the run size
+// A step ends on a "Continue" button that returns to the stage page with ?go=<step id>; the page then jumps straight into the next
+// step that is not finished yet. (If the step it came from is still unfinished the page just shows itself, so Back can never loop.)
+const FLOW = '&from=prep&flow=1';
+/** The steps of one stage: [{ id, label, sub, href, checked }]. `href` always opens the step (even a finished one, to do it again). */
+export function flowSteps(stage, mode = currentMode(), list = tournamentList()) {
+  const cfg = MODES[mode] || MODES.quick;
+  const items = stageItems(stage, mode, list);
+  const steps = [];
+  if (stage === 'open') {
+    const left = items.filter((i) => !i.checked);
+    const use = left.length ? left : items;
+    const href = drillHref([...new Set(use.map((i) => i.course.id))], use.map((i) => i.key), cfg.reps);
+    if (href) steps.push({ id: 'open', label: 'Drill your Key lines', sub: `${plural(use.length, 'line')}, ${cfg.reps} time${cfg.reps === 1 ? '' : 's'} each`, href: href + '&flow=1', checked: !left.length });
+  } else if (stage === 'mid') {
+    const gymItems = items.filter((i) => i.group === 'positions');
+    if (gymItems.length) {
+      const left = gymItems.filter((i) => !i.checked);
+      const use = left.length ? left : gymItems;
+      const goal = use.reduce((a, i) => a + Math.max(1, i.need - Math.min(i.have, i.need)), 0);
+      steps.push({ id: 'gym', label: 'Practice positions from your openings', sub: `${plural(goal, 'position')}`, href: `#/learn/middlegames/gym?c=${use.map((i) => i.course.id).join(',')}${FLOW}&goal=${goal}`, checked: !left.length });
+    }
+    const puz = items.find((i) => i.id === 'puz');
+    if (puz) steps.push({ id: 'puz', label: 'Tactics from your openings', sub: `${plural(puz.need, 'puzzle')}`, href: puz.href + '&flow=1', checked: puz.checked });
+    for (const l of items.filter((i) => i.group === 'lessons' && i.required)) steps.push({ id: l.id, label: l.label, sub: 'Lesson', href: `${l.href}?flow=1&from=prep`, checked: l.checked });
+  } else if (stage === 'end') {
+    const left = items.filter((i) => !i.checked);
+    const ids = (left.length ? left : items).map((i) => i.lessonId);
+    steps.push({ id: 'end', label: 'Shuffle your endgames', sub: plural(ids.length, 'endgame'), href: shuffleHref(ids) + '&flow=1', checked: !left.length });
+  }
+  return steps;
+}
+/** The first step of a stage that is not finished (null when the stage is done). */
+export const nextFlowStep = (stage, mode, list) => flowSteps(stage, mode, list).find((x) => !x.checked) || null;
+/** Where the stage's one big button goes: the next unfinished step, or the first step again when everything is ticked. */
+export function stageStartHref(stage, mode, list) {
+  const steps = flowSteps(stage, mode, list);
+  const s = steps.find((x) => !x.checked) || steps[0];
+  return s ? s.href : null;
+}
+/** The stage page URL that continues a run after `stepId` is finished. */
+export const continueHref = (stage, stepId) => `${stageHref(stage)}?go=${encodeURIComponent(stepId)}`;
+/** What a run size contains for one stage, in one line. */
+export function stageContents(stage, mode, list) {
+  const c = MODES[mode] || MODES.quick;
+  const n = list.length;
+  if (stage === 'open') return `${plural(c.keyLines * n, 'Key line')}, ${c.reps} time${c.reps === 1 ? '' : 's'} each`;
+  if (stage === 'mid') return [plural(c.gym * n, 'practice position'), plural(c.puzzles, 'tactic'), c.lessons ? plural(c.lessons, 'lesson') : null].filter(Boolean).join(' · ');
+  return plural(c.endgames, 'endgame');
+}
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
 /** Endgame ids still to do in this run size (all of them once everything is ticked), for the shuffle. */
 export function endgamesToShuffle(mode = currentMode(), list = tournamentList()) {
   const items = stageItems('end', mode, list);
