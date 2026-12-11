@@ -126,3 +126,32 @@ test('prep: practising the three stages on their own logs the day once', () => {
   assert.equal(P.maybeFinish(list), true);
   assert.equal(P.maybeFinish(list), false);
 });
+
+test('prep: every stage has one start button that opens its first unfinished step, and a step can always be repeated', () => {
+  const list = [OPENINGS.find((c) => c.id === 'italian'), OPENINGS.find((c) => c.id === 'sicilian')];
+  P.startRun('quick');
+  for (const stage of P.STAGES) {
+    const steps = P.flowSteps(stage, 'quick', list);
+    assert.ok(steps.length >= 1, `${stage} has steps`);
+    for (const s of steps) assert.ok(/^#\//.test(s.href), `${stage}/${s.id} href`);
+    assert.equal(P.stageStartHref(stage, 'quick', list), steps[0].href, `${stage}: nothing ticked, so it starts with the first step`);
+    assert.ok(P.stageContents(stage, 'quick', list).length > 0);
+  }
+  // Openings and Endgames are one step each; the Middlegame plays positions, then tactics, then the required lessons
+  assert.equal(P.flowSteps('open', 'quick', list).length, 1);
+  assert.equal(P.flowSteps('end', 'quick', list).length, 1);
+  const mid = P.flowSteps('mid', 'quick', list).map((s) => s.id);
+  assert.deepEqual(mid.slice(0, 2), ['gym', 'puz']);
+  assert.equal(mid.length, 2 + P.MODES.quick.lessons);
+  assert.ok(P.flowSteps('mid', 'warmup', list).length === 2, 'a warm-up has no required lessons');
+  // the gym step covers every opening in one visit
+  const gym = P.flowSteps('mid', 'quick', list)[0];
+  assert.ok(gym.href.includes('c=italian,sicilian') && gym.href.includes('flow=1') && gym.href.includes(`goal=${P.MODES.quick.gym * 2}`), gym.href);
+  // ticking everything in a stage keeps the start button working ("do it again") and there is no next step
+  const items = P.stageItems('end', 'quick', list);
+  for (const it of items) P.toggleCheck(it.id);
+  assert.equal(P.nextFlowStep('end', 'quick', list), null);
+  assert.ok(P.stageStartHref('end', 'quick', list), 'a finished stage can be played again');
+  assert.equal(P.continueHref('mid', 'les:tactics/forks'), '#/prep/middlegame?go=les%3Atactics%2Fforks');
+  P.endRun();
+});
