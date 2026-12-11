@@ -72,8 +72,10 @@ export function gymPosition(prefer = null, opts = {}) {
  * @param opts.onRound  called with { courseId, score } when a round is finished (Tournament prep ticks its checklist from this)
  * @param opts.counts   () => { courseId: rounds so far today }, so the least-practised opening comes up next
  * @param opts.ideasFor (courseId) => string[]: the opening's middlegame plans, shown beside the board
+ * @param opts.goal     rounds this visit is meant to cover (a Tournament prep step); with onContinue, the round after the goal offers "Continue"
+ * @param opts.onContinue  leave the gym and carry on with the prep run
  */
-export function gym(root, ctx, { back, courses = null, onRound = null, counts = null, ideasFor = null } = {}) {
+export function gym(root, ctx, { back, courses = null, onRound = null, counts = null, ideasFor = null, goal = 0, onContinue = null } = {}) {
   const st = () => store.get().gym || { rounds: 0, points: 0, best: 0, by: {} };
   let alive = true, pos = null, stage = 0, score = 0, locked = false, board = null, chess = null, streak = 0;
   const local = {};                    // rounds started in this visit, per opening
@@ -183,7 +185,13 @@ export function gym(root, ctx, { back, courses = null, onRound = null, counts = 
     if (onRound && pos.courseId) { try { onRound({ courseId: pos.courseId, score }); } catch (e) { console.warn(e); } }
     board.setInteractive(false); board.setMarks({}); board.setArrows([]);
     const msg = score === 3 ? 'Perfect round: you found the worst piece, the plan and the move.' : score === 2 ? 'Good round. Review the one you missed, it is the habit to build.' : 'Keep going: the method comes with repetition. Re-read the explanations, then try another.';
-    panel.replaceChildren(h('h3', `${score}/3`), h('p', msg), h('div.row', h('button.btn.primary', { type: 'button', onclick: newRound }, 'Next position'), backEl('', 'Done')));
+    const played = Object.values(local).reduce((a, b) => a + b, 0);
+    const reached = !!(goal && onContinue && played >= goal);
+    panel.replaceChildren(h('h3', `${score}/3`), h('p', msg),
+      goal && onContinue ? h('div.small.muted.mb', reached ? `That is your ${goal} position${goal === 1 ? '' : 's'} for this step.` : `${played} of ${goal} positions for this step.`) : null,
+      reached
+        ? h('div.row', h('button.btn.primary', { type: 'button', onclick: () => { alive = false; onContinue(); } }, 'Continue your prep'), h('button.btn', { type: 'button', onclick: newRound }, 'One more position'))
+        : h('div.row', h('button.btn.primary', { type: 'button', onclick: newRound }, 'Next position'), backEl('', 'Done')));
   }
 
   drawHead(); newRound();

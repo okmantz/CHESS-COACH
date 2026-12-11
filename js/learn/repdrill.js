@@ -17,6 +17,10 @@ import { whyShort as positionalWhy } from '../ideas.js';
 import { play as sfx, playForMove } from '../sound.js';
 import { playChip, revealBelow } from '../playout.js';
 import { outcomeOf } from './stageplan.js';
+import { whyMove } from '../visual.js';
+import { whyCard } from '../whyui.js';
+import { normLines } from '../pvutil.js';
+import { povWin } from '../evalmath.js';
 import { buildQueue, keysOf, recordAttempt, statOf, MAX_BOX, drillStreak, lineState } from '../myrep.js';
 import { trackPlan } from '../plan.js';
 
@@ -122,6 +126,38 @@ export function repertoireDrill(root, ctx, opts = {}) {
     return ch.find((x) => x.lineIds.includes(item.li)) || ch[0];
   }
 
+  /**
+   * "Why is this the move?": asks the engine about the position, ranks the repertoire move among the alternatives (honestly: if it is
+   * not the engine's first choice it says so and by how much) and explains what the move does on the board and what it answers.
+   */
+  function whyChip(fen, san) {
+    const host = h('div.mt-s');
+    const btn = h('button.btn.small', { type: 'button', onclick: async () => {
+      btn.disabled = true; btn.replaceChildren('Asking the engine…');
+      try {
+        const card = await explainMove(fen, san);
+        if (!alive) return;
+        host.replaceChildren(card || h('div.small.muted', 'No explanation available for this move.'));
+      } catch (er) { if (alive) host.replaceChildren(h('div.small.muted', 'The engine is not available right now.')); }
+      revealBelow(host);
+    } }, icon('bulb', 14), 'Why this move?');
+    host.append(btn);
+    return host;
+  }
+  async function explainMove(fen, san) {
+    const e = await ctx.engine();
+    const mv = new Chess(fen).move(san);
+    const uci = uciOf(mv);
+    const color = fen.split(' ')[1];
+    const r = await e.go({ fen, depth: 15, movetime: 1800, multipv: 4 });
+    let lines = r.lines.slice();
+    if (!lines.some((l) => l.pv[0] === uci)) { const x = await e.go({ fen, depth: 15, movetime: 1200, multipv: 1, searchmoves: [uci] }); if (x.lines[0]) lines.push(x.lines[0]); }
+    lines.sort((a, b) => povWin(b.white, color) - povWin(a.white, color));
+    const mine = lines.find((l) => l.pv[0] === uci);
+    const w = whyMove({ fen, uci, pv: mine ? mine.pv : [uci], lines: normLines(lines, 5), idx: 0, rootColor: color, viewer: color });
+    return whyCard(w, { showLegend: false });
+  }
+
   function advance() {
     if (!alive) return;
     statLine();
@@ -132,7 +168,7 @@ export function repertoireDrill(root, ctx, opts = {}) {
         const want = node.children[0];
         const m = new Chess(chess.fen()).move(want.san);
         board.setArrows([{ from: m.from, to: m.to, color: '#5fc88f', opacity: 0.9 }]);
-        bubble(h('div', 'Play ', h('b', want.san), want.note ? `: ${want.note}` : '.'), 'good');
+        bubble(h('div', 'Play ', h('b', want.san), want.note ? `: ${want.note}` : '.', whyChip(chess.fen(), want.san)), 'good');
       }
       return;
     }
@@ -151,8 +187,9 @@ export function repertoireDrill(root, ctx, opts = {}) {
     const probe = new Chess(chess.fen()); let mv;
     try { mv = probe.move({ from: m.from, to: m.to, promotion: m.promotion }); } catch (e) { return false; }
     if (mv.san === want.san) {
+      const fenBefore = chess.fen();
       chess.move(mv.san); playForMove(mv, chess.inCheck()); show(mv, false); board.clearOverlays(); node = want; hintLevel = 0; wrongHere = 0;
-      bubble(`${moveLabel(want)} ✓${want.note ? ' ' + want.note : ''}`, 'good');
+      bubble(h('div', `${moveLabel(want)} ✓${want.note ? ' ' + want.note : ''}`, whyChip(fenBefore, want.san)), 'good');
       advance(); return true;
     }
     if (probe.isCheckmate()) {
@@ -283,7 +320,8 @@ export function repertoireDrill(root, ctx, opts = {}) {
     bubble(clean === results.length && results.length ? 'Perfect session.' : study && !clean && !slips.length ? 'New lines studied. A few minutes a day beats one long session a week.' : 'Session done. Short sessions every day beat long ones once a week.', clean === results.length && results.length ? 'good' : '');
     sfx('win');
     ctrl.replaceChildren(
-      h('button.btn.primary.grow', { onclick: () => { alive = false; opts.again ? opts.again(mode) : exit(); } }, icon('repeat', 16), 'Keep going'),
+      opts.next ? h('button.btn.primary.grow', { onclick: () => { alive = false; opts.next.run(); } }, icon('right', 16), opts.next.label) : null,
+      h('button.btn' + (opts.next ? '' : '.primary.grow'), { onclick: () => { alive = false; opts.again ? opts.again(mode) : exit(); } }, icon('repeat', 16), opts.next ? 'Drill again' : 'Keep going'),
       h('button.btn', { onclick: exit }, 'Done'));
   }
 

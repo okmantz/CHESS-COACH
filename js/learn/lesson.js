@@ -97,6 +97,11 @@ function expand(lesson) {
  * @returns teardown function
  */
 export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Learn', nextLesson = null }) {
+  // opened from a Tournament prep step: the way out and the "next" button lead back into the run
+  if (ctx.query && ctx.query.from === 'prep' && ctx.query.flow) {
+    back = () => ctx.navigate('#/prep/middlegame'); backLabel = 'Tournament prep';
+    nextLesson = { name: 'Continue your prep', href: `#/prep/middlegame?go=${encodeURIComponent(`les:${track}/${lesson.id}`)}` };
+  }
   const settings = store.get().settings;
   const steps = expand(lesson);
   const saved = lessonState(track, lesson.id);

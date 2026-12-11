@@ -16,6 +16,7 @@ export { shuffleOrder, shufflePool };
  * @param opts.ids / opts.cat  what to shuffle (default: every endgame)
  * @param opts.back            leave the shuffle
  * @param opts.backLabel       text for the way out
+ * @param opts.finish          { label|()=>label, run }  the last screen of a Tournament prep run: its primary button
  */
 export function endgameShuffle(root, ctx, opts = {}) {
   const pool = shufflePool(opts);
@@ -25,9 +26,11 @@ export function endgameShuffle(root, ctx, opts = {}) {
   const head = h('div.card.sh-head');
   const host = h('div.sh-host');
   root.replaceChildren(head, host);
+  // phone layout: the header stays compact and .sh-host is a flex column, so the coach panel under the board scrolls (css/stable.css)
+  document.body.classList.add('in-shuffle');
 
   const nameOf = (id) => { const e = endgameById(id); return e ? e.name : id; };
-  const exit = () => { alive = false; teardown(); teardown = () => {}; if (opts.back) opts.back(); };
+  const exit = () => { alive = false; teardown(); teardown = () => {}; document.body.classList.remove('in-shuffle'); if (opts.back) opts.back(); };
 
   function drawHead() {
     const done = Object.values(results).filter((r) => r === 'win').length;
@@ -72,14 +75,15 @@ export function endgameShuffle(root, ctx, opts = {}) {
       h('p.muted', missed.length ? 'The ones you missed come back first if you retry. Short and often beats long and rare.' : 'You can play every one of them. Shuffle again to keep them fresh.'),
       h('div.sh-list', order.map(row)),
       h('div.row.mt', { style: { justifyContent: 'center' } },
-        missed.length ? h('button.btn.primary', { onclick: () => restart(missed) }, icon('repeat', 16), `Retry ${missed.length} missed`) : null,
-        h('button.btn' + (missed.length ? '' : '.primary'), { onclick: () => restart(pool) }, icon('repeat', 16), 'Shuffle again'),
-        h('button.btn', { onclick: exit }, opts.backLabel || 'Done'))));
+        opts.finish ? h('button.btn.primary', { onclick: () => { alive = false; teardown(); document.body.classList.remove('in-shuffle'); opts.finish.run(); } }, icon('check', 16), typeof opts.finish.label === 'function' ? opts.finish.label() : opts.finish.label) : null,
+        missed.length ? h('button.btn' + (opts.finish ? '' : '.primary'), { onclick: () => restart(missed) }, icon('repeat', 16), `Retry ${missed.length} missed`) : null,
+        h('button.btn' + (missed.length || opts.finish ? '' : '.primary'), { onclick: () => restart(pool) }, icon('repeat', 16), 'Shuffle again'),
+        opts.finish ? null : h('button.btn', { onclick: exit }, opts.backLabel || 'Done'))));
   }
   function restart(ids) {
     order = shuffleOrder(ids, order[order.length - 1]); idx = 0; results = {}; show();
   }
 
   show();
-  return () => { alive = false; teardown(); document.body.classList.remove('in-learn'); };
+  return () => { alive = false; teardown(); document.body.classList.remove('in-learn', 'in-shuffle'); };
 }
