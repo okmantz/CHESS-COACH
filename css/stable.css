@@ -47,6 +47,21 @@ html { scroll-behavior: auto; }
   body.in-learn .learn-layout .lesson-head { padding: 10px; }
 }
 
+/* Endgame shuffle: the screen is a header card plus a host that holds the normal board + coach layout. The host has to be a
+   flex column of its own, otherwise the layout inside it has no height to scroll in and the coach panel is cut off. */
+@media (max-width: 959px) {
+  body.in-learn .page > .sh-head { flex: none; margin: 0 0 4px; padding: 8px 12px; border-radius: 14px; }
+  body.in-learn .sh-head .sh-chips { display: none; }
+  body.in-learn .sh-head .progress { margin-top: 6px; }
+  body.in-learn .sh-host { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  body.in-learn .sh-host .learn-top .back { display: none; }       /* the header already has the way out */
+  body.in-learn.in-shuffle .learn-layout .board-box { width: min(100%, max(200px, calc(100svh - 470px))); }
+}
+@media (max-width: 959px) and (orientation: landscape) and (max-height: 560px) {
+  body.in-learn .sh-head { display: none; }
+  body.in-learn.in-shuffle .learn-layout .board-box { width: 100%; }
+}
+
 /* phones on their side: board on the left, coach on the right, both fixed in place */
 @media (max-width: 959px) and (orientation: landscape) and (max-height: 560px) {
   body.in-learn .page, body.in-review .page { max-width: none; padding-inline: calc(8px + env(safe-area-inset-left, 0px)) calc(8px + env(safe-area-inset-right, 0px)); }
@@ -94,4 +109,18 @@ html { scroll-behavior: auto; }
   .learn-page .page-head { margin-bottom: 10px; }
   .filters { gap: 8px; margin-bottom: 10px; }
   .page-head h1 { font-size: 1.5rem; }
+}
+
+/* ============================================================ Tournament prep: one button per stage */
+.tp-launch { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: linear-gradient(135deg, var(--accent-soft), transparent 75%), var(--surface); }
+.tp-launch .btn.big { min-height: 54px; font-size: 1.05rem; }
+.tp-details { margin: 12px 0; }
+.tp-details > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-height: 36px; list-style: none; }
+.tp-details > summary::-webkit-details-marker { display: none; }
+.tp-details[open] > summary { margin-bottom: 10px; }
+
+/* the action row of a shuffle screen has up to five buttons (Hint, Takeback, Restart, Watch again, Skip): wrap instead of clipping */
+@media (max-width: 959px) {
+  body.in-shuffle .learn-actions .row { flex-wrap: wrap; gap: 6px; }
+  body.in-shuffle .learn-actions .btn { flex: 1 1 auto; min-height: 40px; padding-inline: 10px; }
 }
