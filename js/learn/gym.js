@@ -5,6 +5,7 @@ import * as store from '../store.js';
 import { h, icon, toast } from '../ui.js';
 import { Board } from '../board.js';
 import { OPENINGS, parseLine } from '../data/openings.js';
+import { keyFive } from '../keylines.js';
 import { MIDDLEGAMES } from '../data/middlegames.js';
 import { analyzePosition, planFor } from '../ideas.js';
 import { judgeMove } from '../judge.js';
@@ -18,21 +19,40 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const shuffle = (a) => a.map((x) => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map((x) => x[1]);
 const NAMES = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 
-/** A fresh position where it is the learner's turn, deep enough to be a real middlegame. */
-export function gymPosition(prefer = null) {
-  for (let tries = 0; tries < 40; tries++) {
-    let fen, color, source;
-    if (Math.random() < 0.25) {
+/**
+ * A fresh position where it is the learner's turn, deep enough to be a real middlegame.
+ * With `prefer` (the player's own openings) every position comes from one of that opening's Key lines, on the player's side of the
+ * board, and the least-practised opening is chosen first (opts.counts = { courseId: rounds }), so the practice follows the openings
+ * you actually play.
+ */
+export function gymPosition(prefer = null, opts = {}) {
+  const own = !!(prefer && prefer.length);
+  const counts = opts.counts || {};
+  for (let tries = 0; tries < 80; tries++) {
+    let fen, color, source, courseId = null, lineName = '';
+    if (!own && Math.random() < 0.25) {
       const m = pick(MIDDLEGAMES); fen = m.fen; color = new Chess(fen).turn(); source = m.name;
     } else {
-      const pool = prefer && prefer.length ? prefer : OPENINGS.filter((c) => c.id !== 'principles');
-      const c = pick(pool), line = pick(c.lines);
+      let c, lines;
+      if (own) {
+        const least = Math.min(...prefer.map((x) => counts[x.id] || 0));
+        c = pick(prefer.filter((x) => (counts[x.id] || 0) === least));
+        lines = keyFive(c).map((k) => c.lines[k.li]);
+      } else {
+        c = pick(OPENINGS.filter((x) => x.id !== 'principles')); lines = c.lines;
+      }
+      const line = pick(lines);
       const sans = parseLine(line.moves).map((x) => x.san);
-      const want = 12 + Math.floor(Math.random() * 7);
-      const ch = new Chess(); let n = 0;
-      for (const s of sans) { if (n >= want) break; try { ch.move(s); n++; } catch (e) { break; } }
-      if (n < 10) continue;
-      fen = ch.fen(); color = ch.turn(); source = `${c.name}, after ${Math.ceil(n / 2)} moves`;
+      const fens = [];                                   // fens[k] = position after k plies
+      const ch = new Chess(); fens.push(ch.fen());
+      for (const sn of sans) { try { ch.move(sn); fens.push(ch.fen()); } catch (e) { break; } }
+      const lo = own && tries >= 40 ? 8 : 10, hi = Math.min(fens.length - 1, 22);
+      const ok = [];
+      for (let k = lo; k <= hi; k++) if (!own || (k % 2 === 0) === (c.side === 'w')) ok.push(k);
+      if (!ok.length) continue;
+      const n = own ? pick(ok) : Math.min(hi, 12 + Math.floor(Math.random() * 7));
+      if (n < lo) continue;
+      fen = fens[n]; color = new Chess(fen).turn(); courseId = c.id; lineName = line.name; source = `${c.name}${own ? `: ${line.name}` : ''}, after ${Math.ceil(n / 2)} moves`;
     }
     try {
       const g = new Chess(fen);
@@ -40,26 +60,46 @@ export function gymPosition(prefer = null) {
       const A = analyzePosition(fen);
       const plans = planFor(A, color, { max: 4 }).filter((p) => p.id !== 'safety');
       if (!plans.length) continue;
-      return { fen, color, source, A, plans, worst: A.side[color].worst && A.side[color].worst.ratio < 0.6 ? A.side[color].worst : null };
+      return { fen, color, source, courseId, lineName, A, plans, worst: A.side[color].worst && A.side[color].worst.ratio < 0.6 ? A.side[color].worst : null };
     } catch (e) { /* try another */ }
   }
   return null;
 }
 
-export function gym(root, ctx, { back } = {}) {
+/**
+ * @param opts.back     where "Back" goes: a #/hash string or a function
+ * @param opts.courses  the player's own openings (course objects): every position comes from their Key lines
+ * @param opts.onRound  called with { courseId, score } when a round is finished (Tournament prep ticks its checklist from this)
+ * @param opts.counts   () => { courseId: rounds so far today }, so the least-practised opening comes up next
+ * @param opts.ideasFor (courseId) => string[]: the opening's middlegame plans, shown beside the board
+ */
+export function gym(root, ctx, { back, courses = null, onRound = null, counts = null, ideasFor = null } = {}) {
   const st = () => store.get().gym || { rounds: 0, points: 0, best: 0, by: {} };
   let alive = true, pos = null, stage = 0, score = 0, locked = false, board = null, chess = null, streak = 0;
+  const local = {};                    // rounds started in this visit, per opening
+  const backEl = (cls, label) => (typeof back === 'function' ? h('button.btn' + cls, { type: 'button', onclick: back }, label) : back ? h('a.btn' + cls, { href: back }, label) : null);
   const wrap = h('div.gym');
   const head = h('div.gym-head'), steps = h('div.gym-steps'), boardHost = h('div.gym-board'), panel = h('div.gym-panel');
   wrap.append(head, h('div.gym-main', boardHost, h('div.gym-side', steps, panel)));
   root.append(wrap);
 
-  const drawHead = () => { const g = st(); head.replaceChildren(h('div.row', h('div.grow', h('h2.m0', 'Middlegame Gym'), h('div.small.muted', `${g.rounds} round${g.rounds === 1 ? '' : 's'} done · best score ${g.best}/3 · streak ${streak}`)), back ? h('a.btn.ghost.sm', { href: back }, 'Back') : null)); };
+  const drawHeadBase = () => { const g = st(); head.replaceChildren(h('div.row', h('div.grow', h('h2.m0', 'Middlegame Gym'), h('div.small.muted', `${g.rounds} round${g.rounds === 1 ? '' : 's'} done · best score ${g.best}/3 · streak ${streak}`)), backEl('.ghost.sm', 'Back'))); }; 
+  const drawIdeas = () => {
+    if (!ideasFor || !pos || !pos.courseId) return;
+    const list = ideasFor(pos.courseId) || [];
+    if (!list.length) return;
+    const course = (courses || []).find((c) => c.id === pos.courseId);
+    head.append(h('details.gym-ideas', { open: false }, h('summary', `Your plans in the ${course ? course.name : 'opening'}`), h('ul', list.map((t) => h('li', t)))));
+  };
+  const drawHead = () => { drawHeadBase(); drawIdeas(); };
   const drawSteps = () => steps.replaceChildren(...['Worst piece', 'Plan', 'Best move'].map((l, i) => h('span.gym-step', { class: i < stage ? 'done' : i === stage ? 'now' : '' }, `${i + 1}. ${l}`)));
   const saveRound = () => store.update((s) => { const g = s.gym || (s.gym = { rounds: 0, points: 0, best: 0, by: {} }); g.rounds++; g.points += score; g.best = Math.max(g.best || 0, score); g.last = Date.now(); });
 
   function newRound() {
-    pos = gymPosition(); if (!pos) { panel.replaceChildren(h('p', 'Could not build a position. Try again.')); return; }
+    const base = counts ? counts() : {};
+    const used = {}; for (const c of courses || []) used[c.id] = (base[c.id] || 0) + (local[c.id] || 0);
+    pos = gymPosition(courses, { counts: used }); if (!pos) { panel.replaceChildren(h('p', 'Could not build a position. Try again.')); return; }
+    if (pos.courseId) local[pos.courseId] = (local[pos.courseId] || 0) + 1;
     stage = 0; score = 0; locked = false; chess = new Chess(pos.fen);
     if (board) board.destroy();
     board = new Board(h('div'), { orientation: pos.color, coords: store.get().settings.coords, legalDots: store.get().settings.legalDots, animate: store.get().settings.animations, autoQueen: true, interactive: false,
@@ -140,9 +180,10 @@ export function gym(root, ctx, { back } = {}) {
 
   function finish() {
     saveRound(); streak = score === 3 ? streak + 1 : 0; drawHead();
+    if (onRound && pos.courseId) { try { onRound({ courseId: pos.courseId, score }); } catch (e) { console.warn(e); } }
     board.setInteractive(false); board.setMarks({}); board.setArrows([]);
     const msg = score === 3 ? 'Perfect round: you found the worst piece, the plan and the move.' : score === 2 ? 'Good round. Review the one you missed, it is the habit to build.' : 'Keep going: the method comes with repetition. Re-read the explanations, then try another.';
-    panel.replaceChildren(h('h3', `${score}/3`), h('p', msg), h('div.row', h('button.btn.primary', { type: 'button', onclick: newRound }, 'Next position'), back ? h('a.btn', { href: back }, 'Done') : null));
+    panel.replaceChildren(h('h3', `${score}/3`), h('p', msg), h('div.row', h('button.btn.primary', { type: 'button', onclick: newRound }, 'Next position'), backEl('', 'Done')));
   }
 
   drawHead(); newRound();

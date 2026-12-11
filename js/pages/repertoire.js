@@ -26,7 +26,7 @@ export default async function repertoirePage(view, ctx) {
     const only = ctx.query.line ? ctx.query.line.split(',').filter(Boolean) : null;
     const reps = Math.max(1, Math.min(10, parseInt(ctx.query.reps, 10) || 3));
     const again = (m) => ctx.navigate(`#/repertoire/drill?mode=${m || mode}${ids ? `&c=${ids.join(',')}` : ''}${only ? `&line=${only.join(',')}` : ''}${mode === 'repeat' || only ? `&reps=${reps}` : ''}`);
-    teardown = repertoireDrill(root, ctx, { mode, ids, only, reps, back: () => ctx.navigate(ctx.query.from === 'prep' ? '#/prep' : '#/repertoire'), again });
+    teardown = repertoireDrill(root, ctx, { mode, ids, only, reps, back: () => ctx.navigate(ctx.query.from === 'prep' ? '#/prep/openings' : '#/repertoire'), again });
     return () => teardown();
   }
   draw();

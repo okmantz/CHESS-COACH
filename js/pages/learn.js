@@ -20,6 +20,8 @@ import { sansText } from '../pvutil.js';
 import { mastersHub, masterPage } from '../learn/masters.js';
 import { MASTERS, masterById as grandmasterById } from '../data/masters.js';
 import { repertoireStatus } from '../myrep.js';
+import { endgameShuffle } from '../learn/shuffle.js';
+import * as Prep from '../prep.js';
 import '../lessons.js';
 
 const SECTIONS = [
@@ -67,11 +69,30 @@ export default async function learnPage(view, ctx) {
     ctx.navigate('#/learn'); return;
   }
   if (track === 'endgames') {
+    if (id === 'shuffle') {
+      const fromPrep = ctx.query.from === 'prep';
+      teardown = endgameShuffle(root, ctx, { ids: ctx.query.ids ? ctx.query.ids.split(',').filter(Boolean) : null, cat: ctx.query.cat || null,
+        back: fromPrep ? () => ctx.navigate('#/prep/endgames') : toHub('endgames'), backLabel: fromPrep ? 'Back to prep' : 'Endgames' });
+      return () => teardown();
+    }
     if (id && endgameById(id)) { teardown = guidedLesson(root, ctx, 'endgames', endgameById(id), toHub('endgames')); return () => teardown(); }
     root.append(learnNav('endgames'), endgameList()); return;
   }
   if (track === 'middlegames') {
-    if (id === 'gym') { root.append(learnNav('middlegames')); teardown = gym(root, ctx, { back: toHub('middlegames') }); return () => teardown(); }
+    if (id === 'gym') {
+      // ?c=italian,sicilian practises positions from those openings' Key lines; &from=prep reports back to Tournament prep
+      const courses = (ctx.query.c || '').split(',').map((x) => courseById(x)).filter(Boolean);
+      const fromPrep = ctx.query.from === 'prep';
+      if (!fromPrep) root.append(learnNav('middlegames'));
+      teardown = gym(root, ctx, {
+        back: fromPrep ? () => ctx.navigate('#/prep/middlegame') : toHub('middlegames'),
+        courses: courses.length ? courses : null,
+        onRound: fromPrep ? ({ courseId, score }) => Prep.recordGym(courseId, score) : null,
+        counts: () => (Prep.session() || {}).gym || {},
+        ideasFor: courses.length ? (id2) => { const c = courseById(id2); return c ? Prep.middlegameFor(c).ideas : []; } : null,
+      });
+      return () => teardown();
+    }
     if (id && masterById(id)) { const l = masterById(id); const k = MASTERCLASS.indexOf(l); const nx = MASTERCLASS[k + 1]; teardown = lessonPlayer(root, ctx, { track: 'middlegames', lesson: l, back: toHub('middlegames'), backLabel: 'Middlegames', nextLesson: nx ? { name: nx.name, href: `#/learn/middlegames/${nx.id}` } : { name: 'Middlegame Gym', href: '#/learn/middlegames/gym' } }); return () => teardown(); }
     if (id && fastTrackById(id)) { const l = fastTrackById(id); const k = FASTTRACK.indexOf(l); const nx = FASTTRACK[k + 1]; teardown = lessonPlayer(root, ctx, { track: 'middlegames', lesson: l, back: toHub('middlegames'), backLabel: 'Middlegames', nextLesson: nx ? { name: nx.name, href: `#/learn/middlegames/${nx.id}` } : { name: 'Middlegame Gym', href: '#/learn/middlegames/gym' } }); return () => teardown(); }
     if (id && middlegameById(id)) { teardown = guidedLesson(root, ctx, 'middlegames', middlegameById(id), toHub('middlegames')); return () => teardown(); }
@@ -229,8 +250,17 @@ export default async function learnPage(view, ctx) {
     const list = ACADEMY.filter((l) => l.part === part);
     return h('div.mb', h('h3', ACADEMY_PARTS[part]), h('div.small.muted.mb', 'Learn the idea, see it, apply it, repeat on new positions, then check what stuck.'), h('div.grid.g2', list.map((l) => h('a.card.click.lesson-row', { href: `#/learn/academy/${l.id}` }, h('div.row.nowrapr', h('div.course-icon', l.icon), h('div.grow', h('b', l.name), h('div.xs.muted.clamp2', l.summary), h('div.xs.faint', `${l.level} · ${l.time}`)), done('academy', l.id) ? icon('check', 18) : icon('right', 16))))));
   }
+  /** Practice mode: every endgame in random order (js/learn/shuffle.js). */
+  function shuffleCard() {
+    return h('div.card.mb.mg-hero',
+      h('div.eyebrow', 'Practice mode'), h('h3.m0', 'Endgame shuffle'),
+      h('p.muted.small', `All ${ENDGAMES.length} endgames in a random order. Each one opens in Practice against the engine and the coach scores your moves.`),
+      h('div.row', h('a.btn.primary', { href: '#/learn/endgames/shuffle' }, icon('repeat', 16), `Shuffle all ${ENDGAMES.length}`)),
+      h('div.small.muted.mt-s', 'Or shuffle just one kind:'),
+      h('div.chips.mt-s', ENDGAME_CATS.map((c) => h('a.chip', { href: `#/learn/endgames/shuffle?cat=${encodeURIComponent(c)}` }, c))));
+  }
   function endgameList() {
-    return h('div', crumb('Endgames', `${ENDGAMES.length} lessons`, frac(ENDGAMES, 'endgames')), academyBlock(0), ...ENDGAME_CATS.map((cat) => h('div.mb', h('h3', cat), h('div.grid.g2', ENDGAMES.filter((e) => e.cat === cat).map((e) => h('a.card.click.lesson-row', { href: `#/learn/endgames/${e.id}` }, h('div.row.nowrapr', h('div.course-icon', e.icon), h('div.grow', h('b', e.name), h('div.xs.muted.clamp2', e.summary)), done('endgames', e.id) ? h('span.tag.good', 'Done') : h('span.tag', e.level))))))));
+    return h('div', crumb('Endgames', `${ENDGAMES.length} lessons`, frac(ENDGAMES, 'endgames')), shuffleCard(), academyBlock(0), ...ENDGAME_CATS.map((cat) => h('div.mb', h('h3', cat), h('div.grid.g2', ENDGAMES.filter((e) => e.cat === cat).map((e) => h('a.card.click.lesson-row', { href: `#/learn/endgames/${e.id}` }, h('div.row.nowrapr', h('div.course-icon', e.icon), h('div.grow', h('b', e.name), h('div.xs.muted.clamp2', e.summary)), done('endgames', e.id) ? h('span.tag.good', 'Done') : h('span.tag', e.level))))))));
   }
   function middlegameList() {
     const ftDone = FASTTRACK.filter((l) => done('middlegames', l.id)).length;

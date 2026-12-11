@@ -40,7 +40,7 @@ export default async function trainPage(view, ctx) {
   view.replaceChildren(root);
   const hub = () => { teardown(); teardown = () => {}; root.replaceChildren(hubView(ctx)); };
   if (mode === 'hub') hub();
-  else if (mode === 'puzzles') teardown = puzzleRunner(root, ctx, { theme: ctx.query.theme || null, count: +ctx.query.n || 0 }, ctx.query.from === 'prep' ? () => ctx.navigate('#/prep') : hub);
+  else if (mode === 'puzzles') teardown = puzzleRunner(root, ctx, { theme: ctx.query.theme || null, count: +ctx.query.n || 0 }, ctx.query.from === 'prep' ? () => ctx.navigate('#/prep/middlegame') : hub);
   else if (mode === 'rush') teardown = rushRunner(root, ctx, hub);
   else if (mode === 'eye') teardown = eyeTrainer(root, ctx, () => ctx.navigate('#/train'));
   else if (mode === 'safe') teardown = safeDrill(root, ctx, () => ctx.navigate('#/train'));
@@ -82,7 +82,8 @@ function hubView(ctx) {
       card('#/train/rush', icon('zap', 22), 'Puzzle Rush', `3 minutes, 3 strikes · best ${s.puzzles.rush.best}`),
       card('#/learn/masters', icon('award', 22), 'Play like a grandmaster', 'Their rules, their setups, their best games'),
       card('#/learn/openings', icon('book', 22), 'Openings', 'Main line first, then the branches'),
-      card('#/learn/endgames', icon('flag', 22), 'Endgames', 'Mating patterns, pawn and rook endings')),
+      card('#/learn/endgames', icon('flag', 22), 'Endgames', 'Mating patterns, pawn and rook endings'),
+      card('#/learn/endgames/shuffle', icon('repeat', 22), 'Endgame shuffle', 'Every endgame, in random order')),
     h('details.card.mb', h('summary', h('b', 'Pick a tactic to practise')),
       h('div.grid.g3.mt', THEMES.map(([id, name, sub]) => h('a.card.click', { href: `#/train/puzzles?theme=${id}` }, h('div.row.between', h('b', name), h('span.tag', stat(id))), h('div.small.muted', sub), h('div.xs.faint.mt', `${counts[id] || 0} puzzles`))))),
     h('details.card', h('summary', h('b', 'My puzzle stats')),
@@ -193,7 +194,7 @@ function puzzleRunner(root, ctx, cfg, back) {
     stopPlay = continuePlay({ ctx, board: ui.board, fen: endState.solved, side: endState.side, host: after });
   }
   root.replaceChildren(
-    h('div.row.between', h('button.back', { onclick: back }, icon('left', 16), 'Train'), prog),
+    h('div.row.between', h('button.back', { onclick: back }, icon('left', 16), ctx.query.from === 'prep' ? 'Tournament prep' : 'Train'), prog),
     h('div.game-layout',
       h('div.board-col', h('div.board-box', ui.board.el)),
       h('div.side-col', h('div.card', title, meta, steps, status, info), h('div.row', btnHint, btnSol, btnPlay, btnNext), after)));

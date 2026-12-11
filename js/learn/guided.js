@@ -21,7 +21,14 @@ function mark(track, id, patch) {
   store.logActivity('lessons');
 }
 
-export function guidedLesson(root, ctx, track, lesson, back) {
+/**
+ * @param opts.startMode  'practice' opens straight in Practice (the endgame shuffle uses this)
+ * @param opts.backLabel  text of the back button
+ * @param opts.next       { label, run }  shown when the lesson ends (e.g. "Next endgame")
+ * @param opts.skip       { label, run }  shown while practising (e.g. "Skip")
+ * @param opts.onFinish   called once with { result: 'win'|'draw'|'lose', acc, clean } when the lesson ends
+ */
+export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
   const isEnd = track === 'endgames';
   const settings = store.get().settings;
   const side = lesson.side;
@@ -46,7 +53,7 @@ export function guidedLesson(root, ctx, track, lesson, back) {
   const intro = h('div.card', h('div.row.nowrapr', h('div.course-icon', lesson.icon), h('div.grow', h('h3', { style: { margin: 0 } }, lesson.name), h('div.small.muted', lesson.summary))),
     h('details.coach-more.ideas', { open: !isPhone() }, h('summary', isEnd ? 'Key ideas' : 'The plan'), h('ul', (lesson.ideas || lesson.plan).map((x) => h('li', x)))));
   document.body.classList.add('in-learn');
-  root.replaceChildren(h('div.row.between.learn-top', h('button.back', { onclick: () => { dropGame(); alive = false; back(); } }, icon('left', 16), isEnd ? 'Endgames' : 'Middlegames'), sel),
+  root.replaceChildren(h('div.row.between.learn-top', h('button.back', { onclick: () => { dropGame(); alive = false; back(); } }, icon('left', 16), opts.backLabel || (isEnd ? 'Endgames' : 'Middlegames')), sel),
     h('div.game-layout.learn-layout', h('div.board-col', h('div.board-box', board.el), stat), h('div.side-col', ...(isPhone() ? [h('div.card', say), intro] : [intro, h('div.card', say)]), h('div.learn-actions', ctrl))));
 
   const show = (mv, anim = true) => board.setPosition(chess.fen(), { lastMove: mv ? { from: mv.from, to: mv.to } : null, animate: anim && mv ? [{ from: mv.from, to: mv.to }] : false, check: checkSquare(chess) });
@@ -96,7 +103,8 @@ export function guidedLesson(root, ctx, track, lesson, back) {
   /* ----- PRACTICE ----- */
   function practice() {
     const hintBtn = h('button.btn', { onclick: () => hint() }, icon('bulb', 16), 'Hint');
-    ctrl.replaceChildren(hintBtn, h('button.btn', { onclick: () => takeback() }, icon('undo', 16), 'Takeback'), h('button.btn', { onclick: () => setMode('practice') }, icon('repeat', 16), 'Restart'), h('button.btn', { onclick: () => setMode('watch') }, icon('eye', 16), 'Watch again'));
+    ctrl.replaceChildren(hintBtn, h('button.btn', { onclick: () => takeback() }, icon('undo', 16), 'Takeback'), h('button.btn', { onclick: () => setMode('practice') }, icon('repeat', 16), 'Restart'), h('button.btn', { onclick: () => setMode('watch') }, icon('eye', 16), 'Watch again'),
+      opts.skip ? h('button.btn', { onclick: () => { dropGame(); alive = false; token++; opts.skip.run(); } }, icon('right', 16), opts.skip.label) : null);
     bubble(`${goalText()} I'll score each of your moves and explain.`);
     nextTurn();
   }
@@ -227,9 +235,11 @@ export function guidedLesson(root, ctx, track, lesson, back) {
       ? (isEnd ? (lesson.goal === 'draw' ? `You held the draw! That defensive technique is exactly what the engine would show.` : chess.isCheckmate() ? 'Checkmate — well done!' : 'The win is secure: your pawn promoted with a decisive advantage.') : `Plan completed with ${Math.round(acc)}% accuracy.`)
       : result === 'draw' ? `The position was drawn (${reason}). ${lesson.goal === 'win' ? 'Review the key ideas and try again.' : 'That counts as holding!'}` : `The position got away from you. ${lesson.goal === 'draw' ? 'Re-read the key ideas about opposition and hold again.' : 'Watch the coach\'s solution and then try again.'}`;
     bubble(h('div', h('b', result === 'win' ? '🎉 Lesson complete' : 'Not this time'), h('div', msg), h('div.small.muted.mt', `Accuracy ${Math.round(acc)}%${hintsUsed ? ` · ${hintsUsed} hint${hintsUsed > 1 ? 's' : ''}` : ''}`)), result === 'win' ? 'good' : 'bad');
-    ctrl.replaceChildren(h('button.btn.primary', { onclick: () => setMode('practice') }, icon('repeat', 16), 'Try again'), h('button.btn', { onclick: () => setMode('watch') }, 'Watch the coach'), h('button.btn', { onclick: () => { alive = false; back(); } }, 'More lessons'));
+    const nextBtn = opts.next ? h('button.btn' + (result === 'win' ? '.primary' : ''), { onclick: () => { alive = false; opts.next.run(); } }, icon('right', 16), opts.next.label) : null;
+    ctrl.replaceChildren(nextBtn, h('button.btn' + (nextBtn ? '' : '.primary'), { onclick: () => setMode('practice') }, icon('repeat', 16), 'Try again'), h('button.btn', { onclick: () => setMode('watch') }, 'Watch the coach'), h('button.btn', { onclick: () => { alive = false; back(); } }, opts.exitLabel || 'More lessons'));
+    if (opts.onFinish) { try { opts.onFinish({ result, acc, clean }); } catch (e) { console.warn(e); } }
   }
 
-  reset(); watch();
+  reset(); if (opts.startMode === 'practice') setMode('practice'); else watch();
   return () => { dropGame(); alive = false; token++; document.body.classList.remove('in-learn'); board.destroy(); };
 }

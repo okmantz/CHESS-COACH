@@ -144,3 +144,10 @@ Learn → Middlegames now has a Masterclass: Kasparov (attackers must outnumber 
 - **Ask the coach** (`js/askcoach.js`, `js/explaindiff.js`): in the opening player, ask "why Rfc8 instead of Rac8?", "why not Nd7?", "what is the plan?".
 - **CCTA trainer** now lets you move after the scan and checks your move against the engine.
 - **Icons**: emoji are replaced by SVG icons at render time (`js/icons.js`, `css/polish.css`).
+
+## Tournament prep runs, middlegame practice and endgame shuffle
+
+- **Runs** (`#/prep`): Warm-up (10 min), Quick (25) and Full (45) each have a Start button and walk through Openings, Middlegame and Endgames in order. Each stage can also be practised on its own (`#/prep/openings`, `#/prep/middlegame`, `#/prep/endgames`).
+- **Checklists**: every item ticks itself when you do it (Key line drilled, practice position played, puzzles solved, lesson finished, endgame won) and can be ticked by hand; a stage can also be marked done.
+- **Middlegame** is tied to your tournament openings: per-opening plans (`js/prep.js`), practice positions taken from that opening's Key lines on your side of the board (`js/learn/gym.js`, `#/learn/middlegames/gym?c=<ids>`), tactics on the themes those openings produce, and lessons for each.
+- **Endgame shuffle** (`#/learn/endgames/shuffle`, also on the Endgames list and Train): every endgame in random order, opening straight in Practice.

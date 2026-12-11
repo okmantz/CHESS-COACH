@@ -25,7 +25,7 @@ const SIDE_EXTRA = [
 const ROUTES = [
   [/^\/?$/, 'home'], [/^\/play$/, 'play'], [/^\/analyze$/, 'analyze'], [/^\/learn(?:\/([a-z]+))?(?:\/([\w-]+))?$/, 'learn'],
   [/^\/train(?:\/([a-z]+))?$/, 'train'], [/^\/coach$/, 'coach'], [/^\/coach-play$/, 'coachplay'], [/^\/two-player$/, 'twoplayer'], [/^\/games$/, 'games'], [/^\/profile$/, 'profile'], [/^\/path$/, 'path'],
-  [/^\/repertoire(?:\/([a-z]+))?$/, 'repertoire'], [/^\/prep$/, 'prep'],
+  [/^\/repertoire(?:\/([a-z]+))?$/, 'repertoire'], [/^\/prep(?:\/([a-z]+))?$/, 'prep'],
 ];
 
 export const app = { deferredInstall: null, installed: matchMedia('(display-mode: standalone)').matches || navigator.standalone };

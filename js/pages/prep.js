@@ -1,52 +1,47 @@
-// Tournament prep: #/prep
-// A short routine to come back to before every event: 1) your Key 5 openings, 2) the middlegame plans and tactics
-// those openings lead to, 3) the endgames you must know cold. Progress is measured from what you actually do.
+// Tournament prep
+//   #/prep              start a Warm-up / Quick / Full run, or practise one stage on its own
+//   #/prep/openings     stage 1: the Key lines of your tournament openings
+//   #/prep/middlegame   stage 2: plans, practice positions from those lines, tactics and lessons
+//   #/prep/endgames     stage 3: every endgame, shuffled
+// A run walks through the three stage pages in order. Every row is a checklist item: it ticks itself when you do the thing
+// (drill the line, play the position, solve the puzzles, win the endgame) and you can always tick it by hand.
 import * as store from '../store.js';
 import { h, icon, progress, pageHead } from '../ui.js';
-import { OPENINGS, courseById } from '../data/openings.js';
-import { ENDGAMES } from '../data/endgames.js';
-import { keyFive } from '../keylines.js';
+import { OPENINGS } from '../data/openings.js';
+import { THEME_LABELS } from '../coach.js';
 import * as P from '../prep.js';
 
 const pct = (x) => Math.round(100 * x);
-const lessonHref = (l) => `#/learn/${l.track}/${l.id}`;
-const eg = (id) => ENDGAMES.find((e) => e.id === id);
-const lessonName = (l) => {
-  const { track, id } = l;
-  const src = track === 'endgames' ? ENDGAMES : null;
-  if (src) { const e = src.find((x) => x.id === id); return e ? e.name : id; }
-  return id.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
-};
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const themeName = (t) => THEME_LABELS[t] || t;
 
 export default async function prepPage(view, ctx) {
   const root = h('div.page.tp-page');
   view.replaceChildren(root);
-  let mode = null;                       // null = the recommendation for today; or 'full' | 'quick' | 'warmup'
+  const slug = ctx.params[0] || null;
+  const stage = slug ? P.stageBySlug(slug) : null;
+  if (slug && !stage) { ctx.navigate('#/prep'); return; }
   let editing = false;
 
-  function draw() {
+  const draw = () => (stage ? drawStage() : drawHome());
+
+  /* ================================================================ home */
+  function drawHome() {
     const sched = P.schedule();
-    const use = mode || sched.mode;
     const tour = P.tournamentOpenings();
     const list = [...tour.w, ...tour.b];
     const r = P.readiness();
-    const ss = P.sessionState();
     const prep = P.getPrep();
+    if (list.length) P.maybeFinish(list);
     root.replaceChildren(
-      pageHead('Tournament prep', { eyebrow: 'Get ready to compete', sub: 'Your Key 5 lines, the middlegames they lead to, and the endgames you need. Come back every week, and every other day before an event.' }),
+      pageHead('Tournament prep', { eyebrow: 'Get ready to compete', sub: 'Start a run (Warm-up, Quick or Full) and it takes you through your openings, the middlegames they lead to and the endgames you need. Or practise one part on its own.' }),
       hero(sched, r, prep),
       !list.length ? emptyPicks() : null,
       picker(tour),
-      list.length ? h('div', {},
-        modeBar(use, sched),
-        stageOpenings(list, use, ss),
-        stageMiddle(list, use, ss),
-        stageEndgames(use, ss),
-        finishBar(ss)) : null,
+      list.length ? h('div', runBanner(list), runCards(list, sched), practiceCards(list, r)) : null,
     );
   }
 
-  /* ------------------------------------------------------------ hero */
   function hero(sched, r, prep) {
     const left = P.daysUntil(prep.date);
     const date = h('input.input', { type: 'date', value: prep.date || '', onchange: (e) => { P.setDate(e.target.value); draw(); }, 'aria-label': 'Tournament date' });
@@ -57,15 +52,13 @@ export default async function prepPage(view, ctx) {
           h('div.eyebrow', sched.kind === 'warmup' || sched.kind === 'light' ? 'Today' : 'Recommended'),
           h('h2', sched.title),
           h('p.muted', sched.text),
-          h('div.tp-meters',
-            meter('Openings', r.openings), meter('Middlegame', r.middlegame), meter('Endgames', r.endgame)))),
+          h('div.tp-meters', meter('Openings', r.openings), meter('Middlegame', r.middlegame), meter('Endgames', r.endgame)))),
       h('div.row.tp-date', icon('calendar', 16), h('label.small.muted', 'Tournament date'), date,
         left != null && left >= 0 ? h('span.tag.accent', left === 0 ? 'Today' : `${left} day${left === 1 ? '' : 's'}`) : null,
         prep.date ? h('button.btn.small', { onclick: () => { P.setDate(''); draw(); } }, 'Clear') : null));
   }
   const meter = (label, v) => h('div.tp-meter', h('div.row.between.small', h('span', label), h('b', pct(v) + '%')), progress(v, { height: 6 }));
 
-  /* ------------------------------------------------------------ choosing openings */
   function emptyPicks() {
     return h('div.card.tp-empty', icon('trophy', 28), h('h3', 'Pick your tournament openings'),
       h('p.muted', 'Choose the openings you will play: usually one with White and two with Black. Add some to My repertoire and they are picked for you.'));
@@ -90,72 +83,193 @@ export default async function prepPage(view, ctx) {
     return h('div.card', summary, editing || !([...tour.w, ...tour.b].length) ? h('div.mt', row('w', 'As White', 1), row('b', 'As Black', 2)) : null);
   }
 
-  function modeBar(use, sched) {
-    const opt = (id, label, text) => h('button.seg' + (use === id ? '.on' : ''), { onclick: () => { mode = id; draw(); } }, h('b', label), h('span.xs', text));
-    return h('div.tp-modes', opt('warmup', 'Warm-up', '10 min'), opt('quick', 'Quick', '25 min'), opt('full', 'Full', '45 min'));
+  /** What the three run sizes contain, in one line. */
+  function contents(mode, list) {
+    const c = P.MODES[mode];
+    return [`${plural(c.keyLines * list.length, 'Key line')}`, `${plural(c.gym * list.length, 'practice position')}`, `${plural(c.puzzles, 'tactic')}`, `${plural(c.endgames, 'endgame')}`].join(' · ');
   }
 
-  /* ------------------------------------------------------------ stage 1: openings */
-  function stageOpenings(list, use, ss) {
-    const href = P.drillLinks(use);
-    const done = ss.done.open;
-    return stage(1, 'Openings', 'Repeat the Key 5 lines of each opening until your moves come without thinking.', done, ss.active ? `${ss.open} lines drilled today` : null,
-      h('div.tp-openings', list.map((c) => {
-        const rd = P.openingReadiness(c);
-        const side = c.side === 'w' ? 'White' : 'Black';
-        const keys = keyFive(c).map((k) => k.key);
-        return h('div.tp-op',
-          h('div.grow', h('b', c.name), h('div.xs.muted', `${side} · ${rd.known}/${rd.total} known${rd.due ? ` · ${rd.due} due` : ''}${rd.new ? ` · ${rd.new} new` : ''}`), progress(rd.pct, { height: 5 })),
-          h('a.btn.small', { href: `#/learn/openings/${c.id}` }, 'Review'),
-          h('a.btn.small', { href: `#/repertoire/drill?mode=repeat&c=${c.id}&line=${keys.join(',')}&reps=${use === 'full' ? 3 : 2}&from=prep` }, 'Drill'));
-      })),
-      h('a.btn.primary.block', { href }, icon('play', 16), `Drill all ${list.length * 5} key lines`));
+  function runBanner(list) {
+    const rs = P.runStatus(list);
+    if (!rs) return null;
+    const pill = (st) => h('span.tp-pill' + (st.complete ? '.done' : st.stage === rs.next ? '.now' : ''), st.complete ? icon('check', 12) : String(P.STAGE_INFO[st.stage].n), ' ', P.STAGE_INFO[st.stage].label);
+    return h('div.card.tp-banner',
+      h('div.row.between.nowrapr',
+        h('div.grow', h('div.eyebrow', 'Run in progress'), h('b', `${P.MODES[rs.mode].label} run`), h('div.row.tight.mt-s', rs.stages.map(pill))),
+        h('div.col.tight',
+          rs.complete
+            ? h('button.btn.primary', { onclick: () => { P.finishSession(); draw(); } }, icon('check', 16), 'Finish run')
+            : h('a.btn.primary', { href: P.stageHref(rs.next) }, icon('play', 16), `Continue: ${P.STAGE_INFO[rs.next].label}`),
+          h('button.btn.small', { onclick: () => { P.endRun(); draw(); } }, 'End run'))));
   }
 
-  /* ------------------------------------------------------------ stage 2: middlegame */
-  function stageMiddle(list, use, ss) {
-    const ideas = list.map((c) => ({ c, m: P.middlegameFor(c) }));
-    const themes = [...new Set(ideas.flatMap((x) => x.m.themes))];
-    const lessons = [];
-    for (const { m } of ideas) for (const l of m.lessons) if (!lessons.some((x) => x.id === l.id && x.track === l.track)) lessons.push(l);
-    const n = use === 'full' ? 12 : use === 'quick' ? 8 : 5;
-    const shown = use === 'warmup' ? lessons.slice(0, 1) : use === 'quick' ? lessons.slice(0, 3) : lessons.slice(0, 5);
-    const stored = store.get().lessons;
-    const lessonDone = (l) => !!((stored[l.track] || {})[l.id] || {}).done;
-    return stage(2, 'Middlegame', 'Learn the plans your openings lead to, then sharpen the tactics that go with them.', ss.done.mid, ss.active ? `${ss.mid} puzzles today` : null,
-      h('div.tp-ideas', ideas.map(({ c, m }) => h('div.tp-idea', h('b', c.name), h('ul', m.ideas.map((t) => h('li', t)))))),
-      h('div.tp-lessons', h('div.small.muted.mb', 'Lessons to revisit'), shown.map((l) => h('a.tp-lesson', { href: lessonHref(l) }, icon(lessonDone(l) ? 'check' : 'book', 16), h('span.grow', lessonName(l)), icon('right', 14)))),
-      h('a.btn.primary.block', { href: `#/train/puzzles?theme=${themes.join(',')}&n=${n}&from=prep` }, icon('zap', 16), `${n} tactics from your openings`));
+  function runCards(list, sched) {
+    const rs = P.runStatus(list);
+    const card = (id) => {
+      const m = P.MODES[id];
+      const rec = sched.mode === id;
+      return h('div.card.tp-run' + (rec ? '.rec' : ''),
+        h('div.row.between.nowrapr', h('div.eyebrow', rec ? 'Recommended today' : 'Run'), h('span.tag', `${m.min} min`)),
+        h('h3', m.label),
+        h('p.small.muted', m.blurb),
+        h('div.xs.muted.tp-contents', contents(id, list)),
+        h('button.btn.primary.block', {
+          onclick: () => {
+            if (rs && !window.confirm('A run is already in progress. Start a new one and clear its ticks?')) return;
+            P.startRun(id); ctx.navigate(P.stageHref('open'));
+          },
+        }, icon('play', 16), `Start ${m.label.toLowerCase()}`));
+    };
+    return h('div.mt', h('h3.m0', 'Start a run'), h('div.small.muted.mb', 'One button: openings, then middlegame, then endgames.'), h('div.tp-runs', card('warmup'), card('quick'), card('full')));
   }
 
-  /* ------------------------------------------------------------ stage 3: endgames */
-  function stageEndgames(use, ss) {
-    const count = use === 'warmup' ? 2 : use === 'quick' ? 4 : ENDGAME_COUNT;
-    const stored = store.get().lessons;
-    const rows = P.ENDGAME_KEY.slice(0, count).map((k) => {
-      const e = eg(k.id);
-      const st = ((stored.endgames || {})[k.id]) || ((stored.academy || {})[k.id]) || {};
-      return h('a.tp-lesson', { href: `#/learn/${e ? 'endgames' : 'academy'}/${k.id}` },
-        icon(st.done ? 'check' : 'flag', 16), h('span.grow', h('b', e ? e.name : k.id), h('div.xs.muted', k.why)), icon('right', 14));
+  function practiceCards(list, r) {
+    const ss = P.session();
+    const mode = P.currentMode();
+    const card = (st, value, extra) => {
+      const info = P.STAGE_INFO[st];
+      const status = ss ? P.stageStatus(st, ss.mode, list) : null;
+      return h('div.card.tp-practice',
+        h('div.tp-stage-head', h('span.tp-n', status && status.complete ? icon('check', 16) : String(info.n)), h('div.grow', h('h3', info.label), h('div.small.muted', info.sub))),
+        h('div.tp-meter', h('div.row.between.small', h('span.muted', 'Readiness'), h('b', pct(value) + '%')), progress(value, { height: 6 })),
+        status ? h('div.xs.muted', `Today (${P.MODES[ss.mode].label}): ${status.done}/${status.required} ticked${status.complete ? ' · done' : ''}`) : h('div.xs.muted', 'Not started today'),
+        h('a.btn.primary.block', { href: P.stageHref(st), onclick: () => { P.ensureSession(mode); } }, icon('play', 16), `Practice ${info.label.toLowerCase()}`), extra);
+    };
+    return h('div.mt', h('h3.m0', 'Practise one part'), h('div.small.muted.mb', 'Work on just the openings, just the middlegame or just the endgames.'),
+      h('div.tp-runs', card('open', r.openings), card('mid', r.middlegame), card('end', r.endgame, h('a.btn.block', { href: P.shuffleHref(P.ENDGAME_KEY.map((e) => e.id)), title: 'Every endgame in random order' }, icon('repeat', 16), `Shuffle all ${P.ENDGAME_KEY.length}`))));
+  }
+
+  /* ================================================================ one stage */
+  function drawStage() {
+    const tour = P.tournamentOpenings();
+    const list = [...tour.w, ...tour.b];
+    const info = P.STAGE_INFO[stage];
+    if (!list.length) {
+      root.replaceChildren(pageHead(info.label, { eyebrow: 'Tournament prep', back: { href: '#/prep', label: 'Tournament prep' } }), emptyPicks(), h('a.btn.primary', { href: '#/prep' }, 'Pick your openings'));
+      return;
+    }
+    P.ensureSession();
+    const mode = P.currentMode();
+    const st = P.stageStatus(stage, mode, list);
+    const rs = P.runStatus(list);
+    const body = stage === 'open' ? openingsBody(st, mode, list) : stage === 'mid' ? middleBody(st, mode, list) : endBody(st, mode, list);
+    root.replaceChildren(
+      pageHead(info.label, { eyebrow: rs ? `${P.MODES[rs.mode].label} run · step ${info.n} of 3` : `Tournament prep · ${P.MODES[mode].label}`, sub: info.sub, back: { href: '#/prep', label: 'Tournament prep' } }),
+      rs ? h('div.tp-steps', rs.stages.map((s) => h('a.tp-pill' + (s.complete ? '.done' : s.stage === stage ? '.now' : ''), { href: P.stageHref(s.stage) }, s.complete ? icon('check', 12) : String(P.STAGE_INFO[s.stage].n), ' ', P.STAGE_INFO[s.stage].label))) : null,
+      sizeBar(mode, list),
+      h('div.card.tp-summary', h('div.row.between', h('b', `${st.done} of ${st.required} done`), st.complete ? h('span.tag.good', 'Complete') : h('span.tag', 'In progress')), h('div.mt-s', progress(st.pct, { height: 8 })), h('div.xs.muted.mt-s', 'Items tick themselves when you do them. You can also tap a box to tick it yourself.')),
+      body,
+      footer(st, rs, list));
+  }
+
+  function sizeBar(mode, list) {
+    const opt = (id) => h('button.seg' + (mode === id ? '.on' : ''), { onclick: () => { P.setMode(id); draw(); } }, h('b', P.MODES[id].label), h('span.xs', `${P.MODES[id].min} min`));
+    return h('div.tp-modes', opt('warmup'), opt('quick'), opt('full'));
+  }
+
+  const checkBtn = (it) => h('button.tp-check' + (it.checked ? '.on' : '') + (it.auto ? '.auto' : ''), {
+    type: 'button', 'aria-pressed': it.checked ? 'true' : 'false', disabled: it.auto || null,
+    'aria-label': `${it.checked ? 'Done' : 'Not done'}: ${it.label}`,
+    title: it.auto ? 'Done: the app saw you do it' : it.manual ? 'Ticked by you. Tap to untick' : 'Tap to tick off',
+    onclick: () => { P.toggleCheck(it.id); draw(); },
+  }, it.checked ? icon('check', 14) : null);
+
+  /* ---------------------------------------------------------------- stage 1 */
+  function openingsBody(st, mode, list) {
+    const cfg = P.MODES[mode];
+    const left = st.items.filter((i) => !i.checked).length;
+    const href = P.openingsDrillLink(mode, list, true);
+    const groups = list.map((c) => {
+      const rd = P.openingReadiness(c);
+      const items = st.items.filter((i) => i.course.id === c.id);
+      const unchecked = items.filter((i) => !i.checked);
+      const dr = P.drillHref([c.id], (unchecked.length ? unchecked : items).map((i) => i.key), cfg.reps);
+      return h('div.card.tp-group',
+        h('div.row.between.nowrapr', h('div.grow', h('b', c.name), h('div.xs.muted', `${c.side === 'w' ? 'White' : 'Black'} · ${rd.known}/${rd.total} known${rd.due ? ` · ${rd.due} due` : ''}${rd.new ? ` · ${rd.new} new` : ''}`)),
+          h('a.btn.small', { href: `#/learn/openings/${c.id}` }, 'Review'), h('a.btn.small.primary', { href: dr }, icon('play', 14), unchecked.length ? 'Drill' : 'Again')),
+        h('div.tp-items', items.map((it) => h('div.tp-item' + (it.checked ? '.done' : ''), checkBtn(it), h('div.grow', h('div', it.label), h('div.xs.muted', it.sub)), it.role === 'main' ? h('span.tag.accent', 'Main line') : null))));
     });
-    return stage(3, 'Endgames', 'The endings that decide tournament games. Each one is a short lesson you play out against the engine.', ss.done.end, null,
-      h('div.tp-lessons', rows),
-      ss.active && !ss.done.end ? h('button.btn.block', { onclick: () => { P.markStage('end'); draw(); } }, icon('check', 16), 'I reviewed these') : null);
-  }
-  const ENDGAME_COUNT = P.ENDGAME_KEY.length;
-
-  function stage(n, title, sub, done, note, ...body) {
-    return h('div.card.tp-stage' + (done ? '.done' : ''),
-      h('div.tp-stage-head', h('span.tp-n', done ? icon('check', 16) : String(n)), h('div.grow', h('h3', title), h('div.small.muted', sub)), note ? h('span.tag', note) : null),
-      ...body.filter(Boolean));
+    return h('div',
+      href ? h('a.btn.primary.block.big', { href }, icon('play', 18), left ? `Drill the ${plural(left, 'remaining line')}` : 'Drill them all again') : null,
+      h('div.xs.muted.mt-s.mb', `Each line is played ${cfg.reps} time${cfg.reps === 1 ? '' : 's'} in a row, mixed across your openings.`),
+      ...groups);
   }
 
-  /* ------------------------------------------------------------ finishing */
-  function finishBar(ss) {
-    if (!ss.active) return h('div.card.tp-finish', h('p.muted', 'Start with the openings. Your progress is counted as you drill and solve.'), h('button.btn.primary', { onclick: () => { P.beginSession(); draw(); } }, icon('play', 16), 'Start today\'s prep'));
-    const all = ss.done.open && ss.done.mid && ss.done.end;
-    return h('div.card.tp-finish', h('p', all ? 'All three stages done. Nice work.' : 'Finish the stages above, or end the session when you are happy.'),
-      h('button.btn' + (all ? '.primary' : ''), { onclick: () => { P.finishSession(); store.update((s) => { if (s.prep) s.prep.session = null; }); draw(); } }, icon('check', 16), 'Finish prep'));
+  /* ---------------------------------------------------------------- stage 2 */
+  function middleBody(st, mode, list) {
+    const cfg = P.MODES[mode];
+    const gymItems = st.items.filter((i) => i.group === 'positions');
+    const puz = st.items.find((i) => i.id === 'puz');
+    const lessons = st.items.filter((i) => i.group === 'lessons');
+    const allGym = P.session() ? `#/learn/middlegames/gym?c=${list.map((c) => c.id).join(',')}&from=prep` : null;
+
+    // 1. plans and practice positions, one card per opening
+    const plans = list.map((c) => {
+      const m = P.middlegameFor(c);
+      const line = P.mainLinePlans(c);
+      const it = gymItems.find((i) => i.course.id === c.id);
+      return h('div.card.tp-group',
+        h('div.row.between.nowrapr', h('div.grow', h('b', c.name), h('div.xs.muted', `${c.side === 'w' ? 'White' : 'Black'} · the plans it leads to`))),
+        h('ul.tp-ideas-list', m.ideas.map((t) => h('li', t))),
+        line.length ? h('div.tp-line', h('div.xs.muted', `In your main line (after ${Math.ceil(line[0].plies / 2)} moves)`), h('ul.tp-ideas-list', line.map((p) => h('li', h('b', p.head + '. '), p.text)))) : null,
+        it ? h('div.tp-item' + (it.checked ? '.done' : ''), checkBtn(it),
+          h('div.grow', h('div', `Practise ${cfg.gym} position${cfg.gym === 1 ? '' : 's'} from your ${c.name} lines`), h('div.xs.muted', `${Math.min(it.have, it.need)}/${it.need} played today. Find the worst piece, pick the plan, play the move.`)),
+          h('a.btn.small.primary', { href: it.href }, icon('play', 14), it.checked ? 'More' : 'Practise')) : null);
+    });
+
+    // 2. tactics
+    const tactics = puz ? h('div.card.tp-group',
+      h('div.tp-item' + (puz.checked ? '.done' : ''), checkBtn(puz),
+        h('div.grow', h('div', puz.label), h('div.xs.muted', `${Math.min(puz.have, puz.need)}/${puz.need} solved today`), h('div.chips.mt-s', puz.themes.map((t) => h('span.tag', themeName(t))))),
+        h('a.btn.small.primary', { href: puz.href }, icon('zap', 14), puz.checked ? 'More' : 'Solve'))) : null;
+
+    // 3. lessons
+    const req = lessons.filter((l) => l.required), opt = lessons.filter((l) => !l.required);
+    const lessonRow = (l) => h('div.tp-item' + (l.checked ? '.done' : ''), checkBtn(l),
+      h('div.grow', h('div', l.label), h('div.xs.muted', [l.course ? `For ${l.course.name}` : '', l.time, l.done && !l.checked ? 'finished before' : ''].filter(Boolean).join(' · ')), l.sub ? h('div.xs.muted.clamp2', l.sub) : null),
+      h('a.btn.small', { href: l.href }, icon(l.done ? 'check' : 'book', 14), l.checked ? 'Revisit' : 'Open'));
+    const lessonBlock = h('div.card.tp-group',
+      req.length ? h('div.small.muted.mb', `Required for a ${cfg.label.toLowerCase()} run (${req.filter((l) => l.checked).length}/${req.length})`) : h('div.small.muted.mb', `Lessons are optional in a ${cfg.label.toLowerCase()} run. Tick the ones you revisit.`),
+      h('div.tp-items', req.map(lessonRow)),
+      opt.length ? h('div.small.muted.mt', req.length ? 'More for your openings (optional)' : 'For your openings') : null,
+      h('div.tp-items', opt.map(lessonRow)));
+
+    return h('div',
+      h('h3.tp-h', '1. Plans and practice positions'),
+      h('div.small.muted.mb', 'The plan for each of your openings, then real positions from your own Key lines to apply it.'),
+      ...plans,
+      allGym && list.length > 1 ? h('a.btn.block', { href: allGym }, icon('target', 16), 'Practise positions from all my openings') : null,
+      h('h3.tp-h', '2. Tactics from your openings'), tactics,
+      h('h3.tp-h', '3. Lessons for your openings'), lessonBlock);
+  }
+
+  /* ---------------------------------------------------------------- stage 3 */
+  function endBody(st, mode, list) {
+    const left = st.items.filter((i) => !i.checked);
+    const ids = P.endgamesToShuffle(mode, list);
+    const poolSize = st.items.length;
+    return h('div',
+      h('a.btn.primary.block.big', { href: P.shuffleHref(ids) }, icon('repeat', 18), left.length ? `Shuffle the ${plural(left.length, 'remaining endgame')}` : `Shuffle all ${poolSize} again`),
+      h('div.xs.muted.mt-s.mb', `A ${P.MODES[mode].label.toLowerCase()} run covers ${poolSize} endgames. Win or hold each one to tick it.`),
+      h('a.btn.block.mb', { href: P.shuffleHref(P.ENDGAME_KEY.map((e) => e.id)) }, icon('repeat', 16), `Shuffle all ${P.ENDGAME_KEY.length} endgames in the app`),
+      h('div.card.tp-group', h('div.tp-items', st.items.map((it) => h('div.tp-item' + (it.checked ? '.done' : ''), checkBtn(it),
+        h('div.grow', h('div', it.label), h('div.xs.muted', it.sub)),
+        h('a.btn.small', { href: it.href }, icon('play', 14), it.checked ? 'Again' : 'Practise'))))));
+  }
+
+  /* ---------------------------------------------------------------- footer: finish the stage, move on */
+  function footer(st, rs, list) {
+    const info = P.STAGE_INFO[stage];
+    const next = P.nextStage(stage);
+    const markBtn = h('button.btn' + (st.complete && !st.manualDone ? '' : ''), { onclick: () => { P.setStageDone(stage, !st.manualDone); draw(); } }, icon('check', 16), st.manualDone ? `Undo "${info.label} done"` : st.complete ? `${info.label} complete` : `Mark ${info.label.toLowerCase()} as done`);
+    const bits = [markBtn];
+    if (rs) {
+      if (next) bits.push(h('a.btn' + (st.complete ? '.primary' : ''), { href: P.stageHref(next) }, `Next: ${P.STAGE_INFO[next].label}`, icon('right', 16)));
+      else bits.push(rs.complete ? h('button.btn.primary', { onclick: () => { P.finishSession(); ctx.navigate('#/prep'); } }, icon('check', 16), 'Finish run') : h('a.btn', { href: '#/prep' }, 'Back to prep'));
+    } else {
+      bits.push(h('a.btn.primary', { href: '#/prep' }, 'Back to Tournament prep'));
+    }
+    return h('div.card.tp-finish', h('p', st.complete ? `${info.label} done. Nice work.` : 'Finish the items above, or mark the stage done when you are happy.'), h('div.row', bits));
   }
 
   const onVis = () => draw();
