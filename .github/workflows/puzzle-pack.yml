@@ -1,0 +1,27 @@
+# Run by hand (Actions tab → Build puzzle pack → Run workflow) to add stronger puzzles for the training program.
+name: Build puzzle pack
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download and filter the Lichess puzzle database (CC0)
+        run: curl -sSfL https://database.lichess.org/lichess_db_puzzle.csv.zst | zstd -dc | node scripts/import-lichess.mjs || test -s data/puzzle-pack.json
+      - name: Refresh the service worker file list
+        run: node scripts/gen-sw.mjs
+      - name: Commit and redeploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/puzzle-pack.json sw.js
+          git diff --cached --quiet || (git commit -m "Add puzzle pack" && git push && gh workflow run pages.yml)
