@@ -38,7 +38,7 @@ export default async function trainPage(view, ctx) {
   let teardown = () => {};
   const root = h('div.page');
   view.replaceChildren(root);
-  const hub = () => { teardown(); teardown = () => {}; root.replaceChildren(hubView(ctx)); };
+  const hub = () => { teardown(); teardown = () => {}; document.body.classList.remove('in-learn'); root.replaceChildren(hubView(ctx)); };
   if (mode === 'hub') hub();
   else if (mode === 'puzzles') teardown = puzzleRunner(root, ctx, { theme: ctx.query.theme || null, count: +ctx.query.n || 0 }, ctx.query.from === 'prep' ? () => ctx.navigate('#/prep/middlegame') : hub);
   else if (mode === 'rush') teardown = rushRunner(root, ctx, hub);
@@ -193,11 +193,12 @@ function puzzleRunner(root, ctx, cfg, back) {
     ui.board.clearOverlays();
     stopPlay = continuePlay({ ctx, board: ui.board, fen: endState.solved, side: endState.side, host: after });
   }
+  document.body.classList.add('in-learn');
   root.replaceChildren(
-    h('div.row.between', h('button.back', { onclick: back }, icon('left', 16), ctx.query.from === 'prep' ? 'Tournament prep' : 'Train'), prog),
-    h('div.game-layout',
+    h('div.row.between.learn-top', h('button.back', { onclick: back }, icon('left', 16), ctx.query.from === 'prep' ? 'Tournament prep' : 'Train'), prog),
+    h('div.game-layout.learn-layout',
       h('div.board-col', h('div.board-box', ui.board.el)),
-      h('div.side-col', h('div.card', title, meta, steps, status, info), h('div.row', btnHint, btnSol, btnPlay, btnNext), after)));
+      h('div.side-col', h('div.card', title, meta, steps, status, info), after, h('div.learn-actions', h('div.row.pg-actions', btnHint, btnSol, btnPlay, btnNext)))));
 
   ui.on(async (clean) => {
     if (!alive) return;
@@ -234,8 +235,9 @@ function puzzleRunner(root, ctx, cfg, back) {
     clearAfter();
     if (cfg.count && done >= cfg.count) { finishSet(); return; }
     const p = pickPuzzle(theme, used, 0);
-    if (!p) { root.replaceChildren(h('div.card', emptyState('target', 'You have seen every puzzle in this set', 'Try another theme — more puzzles are added over time.', h('button.btn.primary', { onclick: back }, 'Back')))); return; }
+    if (!p) { document.body.classList.remove('in-learn'); root.replaceChildren(h('div.card', emptyState('target', 'You have seen every puzzle in this set', 'Try another theme — more puzzles are added over time.', h('button.btn.primary', { onclick: back }, 'Back')))); return; }
     used.add(p.id); current = p; failedFlag = false; current._failed = false;
+    const col = root.querySelector('.side-col'); if (col) col.scrollTop = 0;
     const me = ui.load(p);
     title.textContent = `${me === 'w' ? 'White' : 'Black'} to move`;
     meta.textContent = `${p.t.map((t) => THEME_LABELS[t] || t).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3).join(' · ')} · rated ${p.r}`;
@@ -243,6 +245,7 @@ function puzzleRunner(root, ctx, cfg, back) {
     info.replaceChildren(); btnNext.classList.add('hidden'); btnHint.disabled = btnSol.disabled = false; refreshProg();
   }
   function finishSet() {
+    document.body.classList.remove('in-learn');
     root.replaceChildren(h('div.card.center', h('div', { style: { fontSize: '44px' } }, solvedHere >= done * 0.7 ? '🎯' : '💪'), h('h2', `${solvedHere} of ${done} solved cleanly`), h('p.muted', 'The coach adjusts the next puzzles to your results.'),
       h('div.row', { style: { justifyContent: 'center' } },
         ctx.query.flow && ctx.query.from === 'prep' ? h('button.btn.primary', { onclick: () => { alive = false; ctx.navigate('#/prep/middlegame?go=puz'); } }, icon('right', 16), 'Continue your prep') : null,
@@ -250,7 +253,7 @@ function puzzleRunner(root, ctx, cfg, back) {
   }
   const teardownAndRestart = () => { alive = false; ctx.navigate(`#/train/puzzles?${theme ? 'theme=' + theme + '&' : ''}n=${cfg.count || 5}${ctx.query.from ? '&from=' + ctx.query.from : ''}${ctx.query.flow ? '&flow=1' : ''}`); location.reload(); };
   next();
-  return () => { alive = false; clearAfter(); ui.board.destroy(); };
+  return () => { alive = false; clearAfter(); ui.board.destroy(); document.body.classList.remove('in-learn'); };
 }
 
 /* rush ------------------------------------------------------------------ */
@@ -266,9 +269,10 @@ function rushRunner(root, ctx, back) {
   let ended = false;
   const drawStrikes = () => strikeEl.replaceChildren(...[0, 1, 2].map((i) => h('span', { style: { fontSize: '22px', opacity: i < strikes ? 1 : 0.25 } }, '✖️')));
   drawStrikes();
-  root.replaceChildren(h('div.row.between', h('button.back', { onclick: back }, icon('left', 16), 'Train'), h('span.tag', `Best ${store.get().puzzles.rush.best}`)),
-    h('div.game-layout', h('div.board-col', h('div.board-box', ui.board.el)),
-      h('div.side-col', h('div.card.center', clock, scoreEl, h('div.xs.muted', 'solved'), strikeEl), status, startBtn)));
+  document.body.classList.add('in-learn');
+  root.replaceChildren(h('div.row.between.learn-top', h('button.back', { onclick: back }, icon('left', 16), 'Train'), h('span.tag', `Best ${store.get().puzzles.rush.best}`)),
+    h('div.game-layout.learn-layout', h('div.board-col', h('div.board-box', ui.board.el)),
+      h('div.side-col', h('div.card.center.rush-card', clock, scoreEl, h('div.xs.muted', 'solved'), strikeEl), status, h('div.learn-actions', startBtn))));
   ui.state.locked = true;
   const lvl = () => store.get().puzzles.rating - 250 + score * 55;
   function nextP() {
@@ -300,7 +304,7 @@ function rushRunner(root, ctx, back) {
     status.className = 'pz-status'; status.replaceChildren(icon('award', 18), `${why}. You solved ${score}${score >= best && score > 0 ? ' — a new best!' : ''}`);
     ended = true; startBtn.textContent = 'Play again'; startBtn.classList.remove('hidden');
   }
-  return () => { alive = false; clearInterval(timer); ui.board.destroy(); };
+  return () => { alive = false; clearInterval(timer); ui.board.destroy(); document.body.classList.remove('in-learn'); };
 }
 
 /* mistake trainer: spaced repetition on your own errors ------------------ */
@@ -331,8 +335,9 @@ function mistakeRunner(root, ctx, cfg, back) {
     after.replaceChildren(); btnPlay.classList.add('hidden'); ui.board.clearOverlays();
     stopPlay = continuePlay({ ctx, board: ui.board, fen: endFen, side: current.color, host: after });
   }
-  root.replaceChildren(h('div.row.between', h('button.back', { onclick: back }, icon('left', 16), 'Train'), h('span.tag.accent', cfg.tag && TAGS[cfg.tag] ? TAGS[cfg.tag].label : 'All mistakes')),
-    h('div.game-layout', h('div.board-col', h('div.board-box', ui.board.el)), h('div.side-col', h('div.card', title, h('div.small.muted', { id: 'mm' }), h('div', { style: { height: '10px' } }), status, info), h('div.row', btnHint, btnSol, btnPlay, btnNext), after)));
+  document.body.classList.add('in-learn');
+  root.replaceChildren(h('div.row.between.learn-top', h('button.back', { onclick: back }, icon('left', 16), 'Train'), h('span.tag.accent', cfg.tag && TAGS[cfg.tag] ? TAGS[cfg.tag].label : 'All mistakes')),
+    h('div.game-layout.learn-layout', h('div.board-col', h('div.board-box', ui.board.el)), h('div.side-col', h('div.card', title, h('div.small.muted', { id: 'mm' }), h('div', { style: { height: '10px' } }), status, info), after, h('div.learn-actions', h('div.row.pg-actions', btnHint, btnSol, btnPlay, btnNext)))));
 
   const grade = (ok) => store.update((s) => { const m = s.mistakes.find((x) => x.id === current.id); if (!m) return; m.seen++; if (ok) { m.solved++; m.box = Math.min(5, m.box + 1); } else m.box = 0; m.due = Date.now() + (ok ? BOXES[m.box] * 86400000 : 10 * 60000); });
   const explain = () => {
@@ -383,7 +388,7 @@ function mistakeRunner(root, ctx, cfg, back) {
   function next() {
     clearAfter();
     const q = queue();
-    if (!q.length) { const left = all(); root.replaceChildren(h('div.card', emptyState('check', left.length ? 'All caught up!' : 'No mistakes saved yet', left.length ? 'Nothing is due right now. The coach will bring these back at spaced intervals so they stick.' : 'Play a game, then analyze it — the mistakes the coach finds will become training positions here.', h('div.row', { style: { justifyContent: 'center' } }, h('a.btn.primary', { href: left.length ? '#/train' : '#/analyze' }, left.length ? 'Back to training' : 'Analyze a game'))))); return; }
+    if (!q.length) { const left = all(); document.body.classList.remove('in-learn'); root.replaceChildren(h('div.card', emptyState('check', left.length ? 'All caught up!' : 'No mistakes saved yet', left.length ? 'Nothing is due right now. The coach will bring these back at spaced intervals so they stick.' : 'Play a game, then analyze it — the mistakes the coach finds will become training positions here.', h('div.row', { style: { justifyContent: 'center' } }, h('a.btn.primary', { href: left.length ? '#/train' : '#/analyze' }, left.length ? 'Back to training' : 'Analyze a game'))))); return; }
     current = q[0]; solvedOnce = false; tries = 0;
     const p = { f: current.fen, m: [current.best], t: current.themes || [] };
     ui.load(p);
@@ -393,5 +398,5 @@ function mistakeRunner(root, ctx, cfg, back) {
     info.replaceChildren(); btnNext.classList.add('hidden'); btnHint.disabled = btnSol.disabled = false;
   }
   next();
-  return () => { alive = false; clearAfter(); ui.board.destroy(); };
+  return () => { alive = false; clearAfter(); ui.board.destroy(); document.body.classList.remove('in-learn'); };
 }

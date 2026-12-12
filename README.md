@@ -21,6 +21,14 @@ Stockfish does the analysis; a rule-based coach explains *why* a move matters an
 - **Progress** — rating, accuracy by phase, tactical strengths/weaknesses, trends, activity.
 - **Profile** — name, avatar/photo, colour, board theme, light/dark, sound; export/import backup. Installable PWA that works offline.
 
+## Training program
+
+`#/program` runs an adaptive assessment across nine skills, builds a daily session around the weakest ones, explains every miss
+and maps a road from beginner to 2800+. The ratings are in-app estimates, not FIDE or online ratings.
+
+- Positions: `js/data/trainbank.js`, built by `node scripts/gen-trainbank.mjs`, then `node scripts/gen-trainbank-hard.mjs`.
+- Stronger puzzles (optional): run the **Build puzzle pack** action once; it downloads the CC0 Lichess puzzle database.
+
 ## The road from 600 to 2600
 
 Ten opponents, each with a face, a personality and speech bubbles (`js/bot.js`, `js/personas.js`): 600, 800, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2600. In **Play with Coach** you climb them one rung at a time (`js/ladder.js`). Each rung has a mission, study steps (lessons and puzzle themes with live progress ticks) and a gate: win with the target accuracy, or win three games. The coach hand-holds more on the low rungs and fades out as you climb. Elo labels are approximate (the lower levels are shallow-search + deliberate slips, the upper levels use Stockfish's `UCI_Elo`).

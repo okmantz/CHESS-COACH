@@ -10,6 +10,7 @@ import { roadStrip } from '../ladderui.js';
 import { currentRung, tier, isPassed } from '../ladder.js';
 import { avatarEl } from '../avatars.js';
 import { nextStepCard } from '../guideui.js';
+import { programCard } from '../program/card.js';
 
 const greeting = () => { const hr = new Date().getHours(); return hr < 5 ? 'Still up' : hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening'; };
 
@@ -73,6 +74,7 @@ export default async function home(view, ctx) {
       h('h1', `Welcome back, ${s.profile.name}`),
       h('p', subtitle),
       h('div.row.mt', h('a.btn.primary.big', { href: '#/play' }, icon('play', 18), live ? 'Resume game' : 'Play now'), h('a.btn.big', { href: '#/analyze' }, icon('search', 18), 'Analyze a game'))),
+    programCard(),
     h('div.stat-strip',
       statTile('trend', Math.round(s.rating.value), rk.name, { href: '#/profile' }),
       statTile('zap', s.puzzles.rating, `Puzzle rating${s.puzzles.solved ? ` · ${s.puzzles.solved} solved` : ''}`, { href: '#/train', color: 'var(--warn)' }),

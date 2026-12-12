@@ -68,11 +68,12 @@ export function safeDrill(root, ctx, back) {
   const seen = new Set();
   let alive = true, round = null, n = 0, right = 0, upcoming = null, engine = null;
 
+  document.body.classList.add('in-learn');
   root.replaceChildren(
-    h('div.row.between', h('button.back', { onclick: back }, icon('left', 16), 'Train'), score),
-    h('div.game-layout.drill-layout',
+    h('div.row.between.learn-top', h('button.back', { onclick: back }, icon('left', 16), 'Train'), score),
+    h('div.game-layout.learn-layout.drill-layout',
       h('div.board-col', h('div.board-box', board.el)),
-      h('div.side-col', status, answers, bNext, detail)));
+      h('div.side-col', status, detail, h('div.learn-actions', answers, bNext))));
 
   const prepare = () => { upcoming = nextRound(engine, seen); upcoming.catch(() => {}); };
   const arrow = (u, color, dash) => ({ from: u.slice(0, 2), to: u.slice(2, 4), color, opacity: 0.9, dash });
@@ -138,5 +139,5 @@ export function safeDrill(root, ctx, back) {
     if (!alive) return;
     prepare(); next();
   })();
-  return () => { alive = false; board.destroy(); };
+  return () => { alive = false; board.destroy(); document.body.classList.remove('in-learn'); };
 }

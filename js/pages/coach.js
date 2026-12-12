@@ -6,6 +6,7 @@ import { ensureTodayPlan, currentProfile } from '../plan.js';
 import { runTask, statBox, emptyState } from '../components.js';
 import { rankOf } from '../rating.js';
 import { nextStepCard } from '../guideui.js';
+import { programCard } from '../program/card.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 function lineChart(points, { color = 'var(--accent)', height = 120, yFmt = (v) => Math.round(v), min, max } = {}) {
@@ -57,6 +58,7 @@ export default async function coachPage(view, ctx) {
 
   view.replaceChildren(h('div.page',
     pageHead('Coach', { eyebrow: 'Your progress', sub: 'Rating, strengths and the habits your coach wants you to fix next.', actions: h('button.btn.small', { onclick: () => { ensureTodayPlan(true); ctx.navigate('#/coach'); location.reload(); } }, icon('repeat', 14), 'Refresh plan') }),
+    programCard(),
     nextStepCard(),
     h('div.card.mb.grid.g4', statBox(Math.round(s.rating.value), 'Rating', rk.name), statBox(estRating || '—', 'Performance estimate', avgAcc != null ? `from ${recent.length} analyzed games` : 'analyze games to unlock'), statBox(avgAcc != null ? avgAcc.toFixed(0) + '%' : '—', 'Avg accuracy'), statBox(s.puzzles.rating, 'Puzzle rating')),
     h('div.grid.g2.mb',

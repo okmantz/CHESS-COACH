@@ -305,7 +305,7 @@ export function stageItems(stage, mode = currentMode(), list = tournamentList())
     const have = (ss && ss.gym) || {};
     for (const c of list) {
       const n = have[c.id] || 0;
-      push({ id: `gym:${c.id}`, group: 'positions', course: c, label: `${c.name}: practise ${cfg.gym} position${cfg.gym === 1 ? '' : 's'} from your lines`, sub: 'Real positions from your Key lines: find the worst piece, pick the plan, play the move.', need: cfg.gym, have: n, required: true, auto: n >= cfg.gym, href: `#/learn/middlegames/gym?c=${c.id}&from=prep` });
+      push({ id: `gym:${c.id}`, group: 'positions', course: c, label: `${c.name}: ${cfg.gym} middlegame drill${cfg.gym === 1 ? '' : 's'}`, sub: 'Positions past your opening lines: threats, safety, best moves and plans.', need: cfg.gym, have: n, required: true, auto: n >= cfg.gym, href: `#/learn/middlegames/gym?c=${c.id}&from=prep` });
     }
     const themes = themesFor(list);
     const puz = Math.max(0, puzzlesTotal() - (ss ? ss.puz0 : puzzlesTotal()));
@@ -376,7 +376,7 @@ export function flowSteps(stage, mode = currentMode(), list = tournamentList()) 
       const left = gymItems.filter((i) => !i.checked);
       const use = left.length ? left : gymItems;
       const goal = use.reduce((a, i) => a + Math.max(1, i.need - Math.min(i.have, i.need)), 0);
-      steps.push({ id: 'gym', label: 'Practice positions from your openings', sub: `${plural(goal, 'position')}`, href: `#/learn/middlegames/gym?c=${use.map((i) => i.course.id).join(',')}${FLOW}&goal=${goal}`, checked: !left.length });
+      steps.push({ id: 'gym', label: 'Middlegame drills from your openings', sub: `${plural(goal, 'drill')}`, href: `#/learn/middlegames/gym?c=${use.map((i) => i.course.id).join(',')}${FLOW}&goal=${goal}`, checked: !left.length });
     }
     const puz = items.find((i) => i.id === 'puz');
     if (puz) steps.push({ id: 'puz', label: 'Tactics from your openings', sub: `${plural(puz.need, 'puzzle')}`, href: puz.href + '&flow=1', checked: puz.checked });
@@ -403,7 +403,7 @@ export function stageContents(stage, mode, list) {
   const c = MODES[mode] || MODES.quick;
   const n = list.length;
   if (stage === 'open') return `${plural(c.keyLines * n, 'Key line')}, ${c.reps} time${c.reps === 1 ? '' : 's'} each`;
-  if (stage === 'mid') return [plural(c.gym * n, 'practice position'), plural(c.puzzles, 'tactic'), c.lessons ? plural(c.lessons, 'lesson') : null].filter(Boolean).join(' · ');
+  if (stage === 'mid') return [plural(c.gym * n, 'middlegame drill'), plural(c.puzzles, 'tactic'), c.lessons ? plural(c.lessons, 'lesson') : null].filter(Boolean).join(' · ');
   return plural(c.endgames, 'endgame');
 }
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;

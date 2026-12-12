@@ -6,6 +6,7 @@
 // A run walks through the three stages in order. Each stage page has ONE big button that plays the whole stage (see P.flowSteps);
 // the checklist underneath is optional detail. Every row is a checklist item: it ticks itself when you do the thing
 // (drill the line, play the position, solve the puzzles, win the endgame) and you can always tick it by hand.
+import { drillGrid } from '../learn/drillgrid.js';
 import * as store from '../store.js';
 import { h, icon, progress, pageHead } from '../ui.js';
 import { OPENINGS } from '../data/openings.js';
@@ -35,7 +36,7 @@ export default async function prepPage(view, ctx) {
     const prep = P.getPrep();
     if (list.length) P.maybeFinish(list);
     root.replaceChildren(
-      pageHead('Tournament prep', { eyebrow: 'Get ready to compete', sub: 'Start a run (Warm-up, Quick or Full) and it takes you through your openings, the middlegames they lead to and the endgames you need. Or practise one part on its own.' }),
+      pageHead('Tournament prep', { eyebrow: 'Get ready to compete', sub: 'Start a run, or practise one part.' }),
       hero(sched, r, prep),
       !list.length ? emptyPicks() : null,
       picker(tour),
@@ -87,7 +88,7 @@ export default async function prepPage(view, ctx) {
   /** What the three run sizes contain, in one line. */
   function contents(mode, list) {
     const c = P.MODES[mode];
-    return [`${plural(c.keyLines * list.length, 'Key line')}`, `${plural(c.gym * list.length, 'practice position')}`, `${plural(c.puzzles, 'tactic')}`, `${plural(c.endgames, 'endgame')}`].join(' · ');
+    return [`${plural(c.keyLines * list.length, 'Key line')}`, `${plural(c.gym * list.length, 'drill')}`, `${plural(c.puzzles, 'tactic')}`, `${plural(c.endgames, 'endgame')}`].join(' · ');
   }
 
   function runBanner(list) {
@@ -229,18 +230,15 @@ export default async function prepPage(view, ctx) {
     const lessons = st.items.filter((i) => i.group === 'lessons');
     const allGym = P.session() ? `#/learn/middlegames/gym?c=${list.map((c) => c.id).join(',')}&from=prep` : null;
 
-    // 1. plans and practice positions, one card per opening
-    const plans = list.map((c) => {
+    // 1. drills on positions past the opening, one card per opening (the plans fold away underneath)
+    const drills = list.map((c) => {
       const m = P.middlegameFor(c);
-      const line = P.mainLinePlans(c);
       const it = gymItems.find((i) => i.course.id === c.id);
       return h('div.card.tp-group',
-        h('div.row.between.nowrapr', h('div.grow', h('b', c.name), h('div.xs.muted', `${c.side === 'w' ? 'White' : 'Black'} · the plans it leads to`))),
-        h('ul.tp-ideas-list', m.ideas.map((t) => h('li', t))),
-        line.length ? h('div.tp-line', h('div.xs.muted', `In your main line (after ${Math.ceil(line[0].plies / 2)} moves)`), h('ul.tp-ideas-list', line.map((p) => h('li', h('b', p.head + '. '), p.text)))) : null,
         it ? h('div.tp-item' + (it.checked ? '.done' : ''), checkBtn(it),
-          h('div.grow', h('div', `Practise ${cfg.gym} position${cfg.gym === 1 ? '' : 's'} from your ${c.name} lines`), h('div.xs.muted', `${Math.min(it.have, it.need)}/${it.need} played today. Find the worst piece, pick the plan, play the move.`)),
-          h('a.btn.small.primary', { href: it.href }, icon('play', 14), it.checked ? 'More' : 'Practise')) : null);
+          h('div.grow', h('b', c.name), h('div.xs.muted', `${c.side === 'w' ? 'White' : 'Black'} · ${Math.min(it.have, it.need)}/${it.need} drills today`)),
+          h('a.btn.small.primary', { href: it.href }, icon('play', 14), it.checked ? 'More' : 'Drill')) : h('b', c.name),
+        h('details.gym-ideas', h('summary', 'Plans to aim for'), h('ul', m.ideas.map((t) => h('li', t)))));
     });
 
     // 2. tactics
@@ -261,10 +259,10 @@ export default async function prepPage(view, ctx) {
       h('div.tp-items', opt.map(lessonRow)));
 
     return h('div',
-      h('h3.tp-h', '1. Plans and practice positions'),
-      h('div.small.muted.mb', 'The plan for each of your openings, then real positions from your own Key lines to apply it.'),
-      ...plans,
-      allGym && list.length > 1 ? h('a.btn.block', { href: allGym }, icon('target', 16), 'Practise positions from all my openings') : null,
+      h('h3.tp-h', '1. Tactical and strategic drills'),
+      h('div.small.muted.mb', 'These positions start where your opening lines end: threats, safety checks, best moves, plans and king attacks.'),
+      ...drills,
+      allGym ? drillGrid(`${allGym}&`) : null,
       h('h3.tp-h', '2. Tactics from your openings'), tactics,
       h('h3.tp-h', '3. Lessons for your openings'), lessonBlock);
   }
@@ -296,7 +294,7 @@ export default async function prepPage(view, ctx) {
     } else {
       bits.push(h('a.btn.primary', { href: '#/prep' }, 'Back to Tournament prep'), markBtn);
     }
-    return h('div.card.tp-finish', h('p', st.complete ? `${info.label} done. Nice work.` : 'Use the big button above to play this stage, or mark it done when you are happy.'), h('div.row', bits));
+    return h('div.tp-finish', st.complete ? h('div.say.good', `${info.label} done. Nice work.`) : null, h('div.row', bits));
   }
 
   const onVis = () => draw();

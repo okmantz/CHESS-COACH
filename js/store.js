@@ -35,6 +35,7 @@ export function defaults() {
     activity: {},
     eye: {},
     daily: null,
+    program: null,
     myrep: { courses: {}, lines: {} },
   };
 }
