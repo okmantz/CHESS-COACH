@@ -4,8 +4,11 @@ import { h, icon } from '../ui.js';
 import { miniBoard } from '../miniboard.js';
 import { countsAsGame } from '../gamelog.js';
 import { buildToday, playerLevel, nextGoal, focusSkills, styleProfile } from '../brain.js';
+import { analyze } from '../adapt.js';
+import { unstudied, studyGames } from '../importer.js';
+import * as Prep from '../prep.js';
 
-export default async function home(view) {
+export default async function home(view, ctx) {
   const s = store.get();
   const level = playerLevel(s), goal = nextGoal(level);
   const steps = buildToday(s, { date: store.today() });
@@ -46,13 +49,39 @@ export default async function home(view) {
       h('p', 'Import your recent Chess.com or Lichess games. The coach reviews them and builds your training from your real mistakes.'),
       h('a.btn.primary', { href: '#/coach?import=1' }, icon('download', 16), 'Import my games'));
 
+  /* Tournament prep: the flagship, right under the training button */
+  const picks = Prep.tournamentList();
+  const ready = picks.length ? Math.round(Prep.readiness().total * 100) : 0;
+  const flagship = h('a.td-prep', { href: '#/prep' },
+    h('span.td-prep-ic', icon('trophy', 26)),
+    h('span.grow', h('b', 'Tournament prep'), h('small', picks.length ? picks.map((c) => c.name).join(' · ') : 'Openings, middlegames and endgames before your next event'),
+      h('span.td-bar', h('i', { style: { width: `${Math.max(3, ready)}%` } }))),
+    h('span.td-prep-go', h('b', `${ready}%`), h('small', 'ready')));
+
+  const form = analyze(s, { date: store.today() });
+  const report = form.weak.length || form.strong.length ? h('section.td-block',
+    h('div.td-block-head', h('h3', 'From your latest training')),
+    form.weak.length ? h('div.td-focus', form.weak.slice(0, 4).map((w) => h('a', { href: w.href }, h('b', w.title), h('small', w.why), h('span.td-go', 'Train')))) : h('p.td-trait', 'Nothing is slipping right now.'),
+    form.strong.length ? h('p.td-trait', `Going well: ${form.strong.slice(0, 3).map((x) => `${x.title.toLowerCase()} (${x.detail})`).join(', ')}.`) : null) : null;
+
   const games = s.games.filter(countsAsGame).length;
   view.replaceChildren(h('div.page.td-page',
     h('header.td-head',
       h('h1', s.profile.name && s.profile.name !== 'Player' ? `${s.profile.name}, let's get to ${goal}` : `Let's get to ${goal}`),
       h('div.td-goal', h('b', String(level)), h('div.td-bar', h('i', { style: { width: `${pct}%` } })), h('span', String(goal))),
       !(s.profile.ext && s.profile.ext.rating) ? h('a.td-fix', { href: '#/coach?import=1' }, games ? 'Rating look wrong? Set your real one' : 'Set your rating') : null),
-    hero, list,
+    hero, flagship, list,
     live ? h('a.btn.block', { href: '#/play' }, icon('play', 16), 'Resume your unfinished game') : null,
-    learned));
+    report, learned));
+
+  // games the coach has not looked at yet are reviewed here, so the plan reflects them without another tap
+  const waiting = unstudied(2);
+  if (!waiting.length || !ctx || !ctx.engine) return undefined;
+  let alive = true;
+  const status = h('div.td-meta', 'Studying your latest game…');
+  hero.querySelector('.td-next').append(status);
+  studyGames(ctx, waiting, { shouldStop: () => !alive, onProgress: (p) => { status.textContent = `Studying your latest game… ${Math.round(p * 100)}%`; } })
+    .then(() => { if (alive) home(view, null); })
+    .catch(() => { status.remove(); });
+  return () => { alive = false; };
 }

@@ -55,8 +55,11 @@ test('prep: run sizes grow, and the checklist covers every header the page shows
     P.startRun(mode);
     const cfg = P.MODES[mode];
     const open = P.stageItems('open', mode, list);
-    assert.equal(open.length, list.length * cfg.keyLines);
-    for (const c of list) assert.equal(open.filter((i) => i.course.id === c.id).length, cfg.keyLines);
+    assert.equal(open.length, cfg.lines);
+    assert.equal(new Set(open.map((i) => i.id)).size, cfg.lines, 'no line twice');
+    // spread across your openings as evenly as the run size allows
+    const per = list.map((c) => open.filter((i) => i.course.id === c.id).length);
+    assert.ok(Math.max(...per) - Math.min(...per) <= 1, per.join(','));
     // the lines come from each opening's Key five
     for (const i of open) assert.ok(keyFive(i.course).some((k) => k.key === i.key));
     const mid = P.stageItems('mid', mode, list);
@@ -153,5 +156,39 @@ test('prep: every stage has one start button that opens its first unfinished ste
   assert.equal(P.nextFlowStep('end', 'quick', list), null);
   assert.ok(P.stageStartHref('end', 'quick', list), 'a finished stage can be played again');
   assert.equal(P.continueHref('mid', 'les:tactics/forks'), '#/prep/middlegame?go=les%3Atactics%2Fforks');
+  P.endRun();
+});
+
+test('prep: every new run deals different Key lines, and they all get their turn', () => {
+  P.setPicks('w', ['italian']); P.setPicks('b', ['sicilian', 'french']);
+  const list = P.tournamentList();
+  for (const mode of ['warmup', 'quick', 'full']) {
+    let last = [];
+    const seen = new Set();
+    for (let i = 0; i < 9; i++) {
+      P.startRun(mode);
+      const ids = P.stageItems('open', mode, list).map((x) => x.id);
+      assert.notDeepEqual(ids.slice().sort(), last.slice().sort(), `${mode}: same set twice in a row`);
+      if (mode !== 'full') assert.ok(ids.every((x) => !last.includes(x)), `${mode}: a line repeated straight away`);
+      ids.forEach((x) => seen.add(x));
+      // the set does not change under you while the run is open
+      P.ensureSession();
+      assert.deepEqual(P.stageItems('open', mode, list).map((x) => x.id), ids);
+      last = ids;
+    }
+    assert.equal(seen.size, list.length * 5, `${mode}: every Key line comes round`);
+  }
+  P.endRun();
+});
+
+test('prep: going again after finishing the openings deals new lines and clears their ticks', () => {
+  const list = P.tournamentList();
+  P.startRun('warmup');
+  const first = P.stageItems('open', 'warmup', list);
+  for (const i of first) P.toggleCheck(i.id);
+  assert.equal(P.stageStatus('open', 'warmup', list).complete, true);
+  P.redeal('warmup');
+  const next = P.stageItems('open', 'warmup', list);
+  assert.ok(next.every((i) => !i.checked && !first.some((f) => f.id === i.id)));
   P.endRun();
 });

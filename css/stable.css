@@ -124,3 +124,16 @@ html { scroll-behavior: auto; }
   body.in-shuffle .learn-actions .row { flex-wrap: wrap; gap: 6px; }
   body.in-shuffle .learn-actions .btn { flex: 1 1 auto; min-height: 40px; padding-inline: 10px; }
 }
+
+/* ============================================================ Teacher: same locked board, the argument scrolls under it */
+@media (max-width: 959px) {
+  body.in-learn .page.tc-page .tc-head { flex: none; margin: 0 0 4px; }
+  body.in-learn .page.tc-page .tc-head h1 { font-size: 1.15rem; }
+  body.in-learn .page.tc-page > .seg-pills { flex: none; margin: 0 0 4px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  body.in-learn .tc-page .learn-layout .board-box { width: min(100%, max(220px, calc(100svh - 390px))); }
+  body.in-learn .tc-page .tc-card { min-height: 0; }
+}
+/* game review: a little less board, a lot more room to read */
+@media (max-width: 959px) and (orientation: portrait) {
+  body.in-review .review-layout .board-row { width: min(100%, calc(max(200px, 100svh - 400px) + 32px)); }
+}

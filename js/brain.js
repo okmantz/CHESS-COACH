@@ -1,6 +1,7 @@
 // The player model. Everything you do in the app becomes evidence about nine skills; reviewed games also describe your style
 // and the kinds of position you keep reaching. From that one picture comes ONE plan for today. Pure (no DOM, no storage),
 // so it is tested in Node (tests/brain.test.mjs).
+import { analyze } from './adapt.js';
 import { Chess } from '../vendor/chess.js';
 import { SKILLS, skillById, freshSkill, updateSkill, rankSkills } from './program/model.js';
 
@@ -207,13 +208,24 @@ export function buildToday(state, { now = Date.now(), date } = {}) {
   if (unreviewed) steps.push({ id: 'study', kind: 'study', title: 'Let the coach study your games', why: 'New games waiting. This is how it learns you.', href: '#/coach?study=1', mins: 3, done: false });
   if (due || c('mistake')) {
     const n = Math.min(5, due + c('mistake'));
-    steps.push({ id: 'debate', kind: 'mistake', title: 'Argue your own mistakes', why: `${due} position${due === 1 ? '' : 's'} from your games. Defend your idea or find a better one.`, href: '#/teacher?from=mistakes', mins: 6, done: c('mistake') >= Math.min(3, n) });
+    steps.push({ id: 'debate', kind: 'mistake', title: 'Argue your own mistakes', why: `${due} position${due === 1 ? '' : 's'} you got wrong in games and drills. Defend your idea or find a better one.`, href: '#/teacher?from=mistakes', mins: 6, done: c('mistake') >= Math.min(3, n) });
   }
+  // the two most urgent things your own results point at
+  const fixes = [];
+  for (const w of analyze(state, { now, date }).weak) {
+    if (fixes.length >= 2) break;
+    const group = w.id.split(':')[0];
+    if (fixes.some((x) => x.group === group)) continue;
+    fixes.push({ group, id: `fix:${w.id}`, kind: 'fix', title: w.title, why: w.why, href: w.href, mins: w.mins, done: w.done });
+  }
+  steps.push(...fixes.map(({ group, ...x }) => x));
   const focus = focusSkills(state)[0];
   const need = level < 700 ? 5 : 8;
-  steps.push({ id: 'drill', kind: 'drill', skill: focus.id, title: `Train ${focus.name.toLowerCase()}`, why: `Your weakest area. ${focus.habit}`, href: `#/program/drill/${focus.id}`, mins: 7, done: c('item') >= need, progress: [Math.min(c('item'), need), need] });
+  if (fixes.length < 2) steps.push({ id: 'drill', kind: 'drill', skill: focus.id, title: `Train ${focus.name.toLowerCase()}`, why: `Your weakest area. ${focus.habit}`, href: `#/program/drill/${focus.id}`, mins: 7, done: c('item') >= need, progress: [Math.min(c('item'), need), need] });
   steps.push({ id: 'play', kind: 'play', title: 'Play one serious game', why: `Level ${botFor(level)} opponent. The coach reviews it and learns from it.`, href: '#/coach-play', mins: 15, done: c('game') >= 1 });
-  return steps.slice(0, 4);
+  // a real game is how the next weaknesses are found, so it always stays on the list
+  const play = steps.pop();
+  return [...steps.slice(0, 4), play];
 }
 
 export { skillById };

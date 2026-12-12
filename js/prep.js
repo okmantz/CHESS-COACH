@@ -150,9 +150,9 @@ export const ENDGAME_KEY = [
 
 /* ---------------------------------------------------------------- run sizes */
 export const MODES = {
-  warmup: { id: 'warmup', label: 'Warm-up', min: 10, keyLines: 2, reps: 1, gym: 1, puzzles: 3, lessons: 0, endgames: 2, blurb: 'The essentials before a game or when you are short of time.' },
-  quick: { id: 'quick', label: 'Quick', min: 25, keyLines: 3, reps: 2, gym: 2, puzzles: 6, lessons: 1, endgames: 5, blurb: 'A solid pass over everything: the weekly routine.' },
-  full: { id: 'full', label: 'Full', min: 45, keyLines: 5, reps: 3, gym: 3, puzzles: 10, lessons: 3, endgames: ENDGAME_KEY.length, blurb: 'Every Key line, every opening plan, every endgame.' },
+  warmup: { id: 'warmup', label: 'Warm-up', min: 10, lines: 2, reps: 1, gym: 1, puzzles: 3, lessons: 0, endgames: 2, blurb: 'The essentials before a game or when you are short of time.' },
+  quick: { id: 'quick', label: 'Quick', min: 25, lines: 6, reps: 2, gym: 2, puzzles: 6, lessons: 1, endgames: 5, blurb: 'A solid pass over everything: the weekly routine.' },
+  full: { id: 'full', label: 'Full', min: 45, lines: 9, reps: 3, gym: 3, puzzles: 10, lessons: 3, endgames: ENDGAME_KEY.length, blurb: 'Nine Key lines, deeper drills, every endgame.' },
 };
 export const STAGES = ['open', 'mid', 'end'];
 export const STAGE_INFO = {
@@ -228,16 +228,67 @@ export const readiness = () => { const o = overallOpenings(), m = middlegameRead
 
 /* ---------------------------------------------------------------- today's session */
 const puzzlesTotal = () => store.get().puzzles.attempts || 0;
+/* ---------------------------------------------------------------- which variations this time */
+// Every new session deals a fresh set from each opening's Key five: the ones dealt longest ago come first (never dealt
+// before that), and between equals the ones you get wrong most. `rot` is { "course:line": deal number }.
+const rotKey = (courseId, key) => `${courseId}:${key}`;
+export function dealLines(mode, list = tournamentList(), rot = root().rot || {}) {
+  const cfg = MODES[mode] || MODES.quick;
+  if (!list.length) return [];
+  const shaky = (courseId, key) => { const t = statOf(courseId, key); return t ? (t.miss || 0) / Math.max(1, t.n) + (t.box ? 0 : 0.5) : 0; };
+  const pools = list.map((c, order) => {
+    const keys = keyFive(c).map((k) => ({ course: c.id, key: k.key, rank: k.rank, seq: rot[rotKey(c.id, k.key)] || 0 }))
+      .sort((a, b) => a.seq - b.seq || shaky(c.id, b.key) - shaky(c.id, a.key) || a.rank - b.rank);
+    return { order, keys, used: 0, last: Math.max(0, ...keys.map((k) => k.seq)), sum: keys.reduce((a, k) => a + k.seq, 0) };
+  });
+  const out = [];
+  while (out.length < cfg.lines) {
+    // spread across your openings: fewest lines this time first, then the opening you have gone longest without
+    const p = pools.filter((x) => x.used < x.keys.length).sort((a, b) => a.used - b.used || a.last - b.last || a.sum - b.sum || a.order - b.order)[0];
+    if (!p) break;
+    out.push(p.keys[p.used++]);
+  }
+  return out.map(({ course, key }) => ({ course, key }));
+}
+/** Give today's session its variations for `mode` (once), and remember that they have had their turn. */
+function deal(mode, fresh = false) {
+  const list = tournamentList();
+  if (!list.length || !MODES[mode]) return;
+  upd((p) => {
+    const ss = p.session; if (!ss) return;
+    const deals = ss.deals || (ss.deals = {});
+    const have = deals[mode];
+    // keep what was dealt unless it no longer matches the openings you picked
+    if (!fresh && have && have.length && have.every((d) => list.some((c) => c.id === d.course))) return;
+    const rot = p.rot || (p.rot = {});
+    const next = dealLines(mode, list, rot);
+    const n = (p.deals || 0) + 1; p.deals = n;
+    for (const d of next) rot[rotKey(d.course, d.key)] = n;
+    deals[mode] = next;
+  });
+}
+/** New variations right now (used when you have drilled the whole set and go again). */
+export function redeal(mode = currentMode()) {
+  ensureSession(mode);
+  const start = Date.now();
+  upd((p) => { p.session.openSince = start; for (const id of Object.keys(p.session.checks || {})) if (id.startsWith('open:')) delete p.session.checks[id]; if (p.session.done) p.session.done.open = false; });
+  deal(mode, true);
+}
+
 const newSession = (mode, run) => ({ day: ymd(), start: Date.now(), mode, run: !!run, checks: {}, gym: {}, puz0: puzzlesTotal(), done: { open: false, mid: false, end: false } });
 
 /** Today's session (null when there is none yet). A session is one day long: checklists start fresh every day. */
 export function session() { const s = root().session; return s && s.day === ymd() ? s : null; }
 export const isRun = () => { const s = session(); return !!(s && s.run); };
 /** Start a Warm-up / Quick / Full run: a fresh checklist that walks through the three stages in order. */
-export function startRun(mode) { upd((p) => { p.session = newSession(MODES[mode] ? mode : 'quick', true); }); }
+export function startRun(mode) { const m = MODES[mode] ? mode : 'quick'; upd((p) => { p.session = newSession(m, true); }); deal(m, true); }
 /** Open a stage on its own (no run): keeps today's session if there is one. */
-export function ensureSession(mode = 'quick') { if (!session()) upd((p) => { p.session = newSession(MODES[mode] ? mode : 'quick', false); }); return session(); }
-export function setMode(mode) { if (!MODES[mode]) return; ensureSession(mode); upd((p) => { p.session.mode = mode; }); }
+export function ensureSession(mode = 'quick') {
+  if (!session()) upd((p) => { p.session = newSession(MODES[mode] ? mode : 'quick', false); });
+  deal(session().mode);
+  return session();
+}
+export function setMode(mode) { if (!MODES[mode]) return; ensureSession(mode); upd((p) => { p.session.mode = mode; }); deal(mode); }
 export const currentMode = (fallback = 'quick') => { const s = session(); return s && MODES[s.mode] ? s.mode : fallback; };
 export function toggleCheck(id) { ensureSession(); upd((p) => { const c = p.session.checks || (p.session.checks = {}); if (c[id]) delete c[id]; else c[id] = 1; }); }
 export function setStageDone(stage, on) { ensureSession(); upd((p) => { (p.session.done || (p.session.done = {}))[stage] = !!on; }); }
@@ -296,9 +347,12 @@ export function stageItems(stage, mode = currentMode(), list = tournamentList())
   const items = [];
   const push = (it) => { it.manual = !!checks[it.id]; it.checked = !!(it.auto || it.manual); it.stage = stage; items.push(it); };
   if (stage === 'open') {
+    const dealt = (ss && ss.deals && ss.deals[mode] && ss.deals[mode].length) ? ss.deals[mode] : dealLines(mode, list);
+    const since = (ss && ss.openSince) || start;
     for (const c of list) {
-      for (const k of keyFive(c).slice(0, cfg.keyLines)) {
-        push({ id: `open:${c.id}:${k.key}`, group: c.id, course: c, label: k.label, sub: k.why, key: k.key, rank: k.rank, role: k.role, required: true, auto: !!ss && drilledSince(c.id, k.key, start) });
+      for (const d of dealt) {
+        const k = d.course === c.id && keyFive(c).find((x) => x.key === d.key);
+        if (k) push({ id: `open:${c.id}:${k.key}`, group: c.id, course: c, label: k.label, sub: k.why, key: k.key, rank: k.rank, role: k.role, required: true, auto: !!ss && drilledSince(c.id, k.key, since) });
       }
     }
   } else if (stage === 'mid') {
@@ -402,7 +456,7 @@ export const continueHref = (stage, stepId) => `${stageHref(stage)}?go=${encodeU
 export function stageContents(stage, mode, list) {
   const c = MODES[mode] || MODES.quick;
   const n = list.length;
-  if (stage === 'open') return `${plural(c.keyLines * n, 'Key line')}, ${c.reps} time${c.reps === 1 ? '' : 's'} each`;
+  if (stage === 'open') return `${plural(Math.min(c.lines, 5 * n), 'Key line')}, ${c.reps} time${c.reps === 1 ? '' : 's'} each`;
   if (stage === 'mid') return [plural(c.gym * n, 'middlegame drill'), plural(c.puzzles, 'tactic'), c.lessons ? plural(c.lessons, 'lesson') : null].filter(Boolean).join(' · ');
   return plural(c.endgames, 'endgame');
 }

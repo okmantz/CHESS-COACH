@@ -205,6 +205,8 @@ export default async function teacher(view, ctx) {
     tabs.replaceChildren(...SOURCES.map(([id, label]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(id === source), class: id === source ? 'active' : '', onclick: () => { source = id; list = positionsFor(id, store.get(), style); load(0); } }, label)));
   }
 
+  // phones: board locked at the top, the argument scrolls underneath
+  document.body.classList.add('in-learn');
   view.replaceChildren(h('div.page.tc-page',
     h('div.row.between.tc-head', h('h1', 'Teacher'), aiBtn),
     tabs,
@@ -213,5 +215,5 @@ export default async function teacher(view, ctx) {
       h('div.side-col', h('div.tc-card', title, sub, log, actions), dock))));
   drawAi();
   load(0);
-  return () => { alive = false; if (talk) talk.destroy(); board.destroy(); };
+  return () => { alive = false; document.body.classList.remove('in-learn'); if (talk) talk.destroy(); board.destroy(); };
 }

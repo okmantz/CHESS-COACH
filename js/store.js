@@ -148,6 +148,15 @@ export function setOwnRating(v, extra = {}) {
     if (!s.puzzles.attempts) s.puzzles.rating = v;
   });
 }
+/** One try in one trainable area (see js/adapt.js): keeps your last few results with where to train it. */
+export function noteArea(s, area, ok, meta = {}) {
+  s.adapt = s.adapt || { areas: {} };
+  s.adapt.areas = s.adapt.areas || {};
+  const a = s.adapt.areas[area] || (s.adapt.areas[area] = { recent: [] });
+  Object.assign(a, meta);
+  a.recent = [...(a.recent || []), ok ? 1 : 0].slice(-10);
+  a.at = Date.now();
+}
 /** Evidence from a drill: [{skill, level, score, weight}] */
 export function observe(evidence) { update((s) => learnInto(s, [].concat(evidence))); }
 /** A reviewed game teaches the model once. */
@@ -192,12 +201,17 @@ export function setGameMistakes(gameId, list) {
   flush();
 }
 
+const PUZZLE_NAMES = { fork: 'Fork', pin: 'Pin', skewer: 'Skewer', discovered: 'Discovered attack', mate: 'Checkmate', mateIn1: 'Mate in one', mateIn2: 'Mate in two', mateIn3: 'Mate in three', hangingPiece: 'Win material', defensive: 'Defence', sacrifice: 'Sacrifice', promotion: 'Promotion' };
 export function recordPuzzle(theme, solved, puzzleId, puzzleRating) {
   update((s) => {
     const p = s.puzzles;
     p.attempts++; if (solved) { p.solved++; p.streak++; p.bestStreak = Math.max(p.bestStreak, p.streak); } else p.streak = 0;
     const themes = Array.isArray(theme) ? theme : [theme];
     for (const th of themes) { const t = p.themes[th] || (p.themes[th] = { attempts: 0, solved: 0 }); t.attempts++; if (solved) t.solved++; }
+    for (const th of themes.filter(Boolean)) {
+      noteArea(s, `puzzle:${th}`, solved, { label: `${PUZZLE_NAMES[th] || th} puzzles`, href: `#/train/puzzles?theme=${th}&n=8` });
+      tickInto(s, `fix:puzzle:${th}`);
+    }
     // adaptive Elo-style puzzle rating (see rating.js): easy or repeated puzzles pay nothing
     const again = !!(puzzleId && p.seen[puzzleId] && p.seen[puzzleId].ok);
     p.rating = updatePuzzleRating(p.rating, p.attempts - 1, puzzleRating, !!solved, { again });

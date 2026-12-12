@@ -14,6 +14,8 @@ import { trackPlan } from '../plan.js';
 import { classBadge } from '../components.js';
 import { playChip, isPhone, revealBelow } from '../playout.js';
 import { createRecorder, resultOf } from '../gamelog.js';
+import { continuePlay } from './continueplay.js';
+import { recordMiss, result, noteTraining } from '../adapt.js';
 
 export const lessonDone = (track, id) => !!(store.get().lessons[track][id] || {}).done;
 function mark(track, id, patch) {
@@ -34,7 +36,7 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
   const side = lesson.side;
   const start = lesson.fen;
   let chess = new Chess(start);
-  let alive = true, locked = true, mode = 'watch', over = false, hintLevel = 0;
+  let alive = true, locked = true, mode = opts.startMode === 'watch' ? 'watch' : 'practice', over = false, hintLevel = 0;
   let learnerMoves = 0, accSum = 0, bestKnown = null, history = [], hintsUsed = 0, token = 0;
   // practice games are kept in My games (the demonstration in Watch mode is not a game of yours)
   let glog = null;
@@ -48,13 +50,14 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
     canSelect: (sq) => !locked && chess.get(sq) && chess.get(sq).color === chess.turn() && chess.turn() === side,
     legalTargets: (sq) => legalTargetsFor(chess, sq), onMove: (m) => userMove(m) });
   const say = h('div'); const stat = h('div.small.muted'); const ctrl = h('div.row');
+  const after = h('div'); let stopPlay = null;
   const bubble = (t, kind = '') => { if (!t) return; const b = h('div.say', { class: kind }, t); say.prepend(b); while (say.children.length > 5) say.lastChild.remove(); revealBelow(b); };
   const sel = h('div.seg', [['watch', 'Watch'], ['practice', 'Practice']].map(([k, l]) => h('button', { class: k === mode ? 'active' : '', onclick: () => setMode(k) }, l)));
   const intro = h('div.card', h('div.row.nowrapr', h('div.course-icon', lesson.icon), h('div.grow', h('h3', { style: { margin: 0 } }, lesson.name), h('div.small.muted', lesson.summary))),
     h('details.coach-more.ideas', { open: !isPhone() }, h('summary', isEnd ? 'Key ideas' : 'The plan'), h('ul', (lesson.ideas || lesson.plan).map((x) => h('li', x)))));
   document.body.classList.add('in-learn');
   root.replaceChildren(h('div.row.between.learn-top', h('button.back', { onclick: () => { dropGame(); alive = false; back(); } }, icon('left', 16), opts.backLabel || (isEnd ? 'Endgames' : 'Middlegames')), sel),
-    h('div.game-layout.learn-layout', h('div.board-col', h('div.board-box', board.el), stat), h('div.side-col', ...(isPhone() ? [h('div.card', say), intro] : [intro, h('div.card', say)]), h('div.learn-actions', ctrl))));
+    h('div.game-layout.learn-layout', h('div.board-col', h('div.board-box', board.el), stat), h('div.side-col', ...(isPhone() ? [h('div.card', say), after, intro] : [intro, h('div.card', say), after]), h('div.learn-actions', ctrl))));
 
   const show = (mv, anim = true) => board.setPosition(chess.fen(), { lastMove: mv ? { from: mv.from, to: mv.to } : null, animate: anim && mv ? [{ from: mv.from, to: mv.to }] : false, check: checkSquare(chess) });
   const goalText = () => isEnd ? (lesson.goal === 'win' ? 'Goal: win this position.' : `Goal: hold the draw for ${lesson.holdMoves} moves.`) : `Play ${lesson.moves} accurate moves following the plan.`;
@@ -67,7 +70,7 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
     reset(); say.replaceChildren();
     if (m === 'watch') watch(); else practice();
   }
-  function reset() { dropGame(); chess = new Chess(start); over = false; learnerMoves = 0; accSum = 0; hintLevel = 0; hintsUsed = 0; bestKnown = null; history = []; locked = true; board.clearOverlays(); show(null, false); board.setInteractive(false); }
+  function reset() { if (stopPlay) { stopPlay(); stopPlay = null; } after.replaceChildren(); dropGame(); chess = new Chess(start); over = false; learnerMoves = 0; accSum = 0; hintLevel = 0; hintsUsed = 0; bestKnown = null; history = []; locked = true; board.clearOverlays(); show(null, false); board.setInteractive(false); }
 
   /* ----- WATCH: engine plays both sides, coach narrates ----- */
   function watch() {
@@ -156,6 +159,7 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
     } catch (er) { /* ignore */ }
     accSum += moveAccuracy(loss);
     const best = bestUci && bestUci !== uciOf(mv) ? new Chess(fenBefore).move({ from: bestUci.slice(0, 2), to: bestUci.slice(2, 4), promotion: bestUci[4] }).san : null;
+    if (best && loss >= 10) recordMiss({ source: 'lesson', fen: fenBefore, best: bestUci, played: uciOf(mv), san: mv.san, bestSan: best, loss, phase: isEnd ? 'endgame' : 'middlegame', tag: isEnd ? 'endgame-technique' : 'positional' });
     const talk = h('div', h('div.row.tight', classBadge(cls), h('b', mv.san)), h('div.small', cls === 'best' || cls === 'excellent' ? (quickComment(fenBefore, uciOf(mv)) || 'Exactly the right idea.') : cls === 'good' ? 'Fine, but there was something sharper.' : 'That lets the position slip.'), best && loss > 2 ? h('div.small.muted', `The engine preferred ${best}.`) : null,
       best && bestUci && loss > 5 ? h('div.row.tight.mt-s', playChip(`Try ${best} instead`, () => tryInstead(fenBefore, bestUci, moveAccuracy(loss)), 'undo')) : null);
     bubble(talk, loss <= 5 ? 'good' : 'bad');
@@ -225,22 +229,25 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
     finish(result, reason);
     return true;
   }
-  function finish(result, reason) {
-    if (glog) { const r = resultOf(chess, side); glog.finish(chess.history(), { ...r, outcome: result === 'lose' ? 'loss' : result, reason: reason || r.reason || 'lesson goal reached', accuracy: learnerMoves ? Math.round(accSum / learnerMoves) : undefined }); glog = null; }
+  function finish(result_, reason) {
+    if (glog) { const r = resultOf(chess, side); glog.finish(chess.history(), { ...r, outcome: result_ === 'lose' ? 'loss' : result, reason: reason || r.reason || 'lesson goal reached', accuracy: learnerMoves ? Math.round(accSum / learnerMoves) : undefined }); glog = null; }
     const acc = learnerMoves ? accSum / learnerMoves : 0;
-    const clean = result === 'win' && acc >= (isEnd ? 80 : 75) && hintsUsed === 0;
-    store.observe({ skill: isEnd ? 'endgame' : 'positional', level: isEnd ? 1300 : 1400, score: clean ? 1 : result === 'win' ? 0.75 : result === 'draw' ? 0.4 : 0, weight: 0.8 });
-    if (result === 'win') { sfx('win'); mark(track, lesson.id, (l) => ({ n: (l.n || 0) + 1, ok: (l.ok || 0) + (clean ? 1 : 0), done: true, best: Math.max(l.best || 0, Math.round(acc)) })); trackPlan({ kind: 'lesson', track, id: lesson.id }); }
+    const clean = result_ === 'win' && acc >= (isEnd ? 80 : 75) && hintsUsed === 0;
+    store.observe({ skill: isEnd ? 'endgame' : 'positional', level: isEnd ? 1300 : 1400, score: clean ? 1 : result_ === 'win' ? 0.75 : result_ === 'draw' ? 0.4 : 0, weight: 0.8 });
+    if (result_ === 'win') { sfx('win'); mark(track, lesson.id, (l) => ({ n: (l.n || 0) + 1, ok: (l.ok || 0) + (clean ? 1 : 0), done: true, best: Math.max(l.best || 0, Math.round(acc)) })); trackPlan({ kind: 'lesson', track, id: lesson.id }); }
     else { sfx('end'); mark(track, lesson.id, (l) => ({ n: (l.n || 0) + 1 })); }
-    const msg = result === 'win'
+    const msg = result_ === 'win'
       ? (isEnd ? (lesson.goal === 'draw' ? `You held the draw! That defensive technique is exactly what the engine would show.` : chess.isCheckmate() ? 'Checkmate — well done!' : 'The win is secure: your pawn promoted with a decisive advantage.') : `Plan completed with ${Math.round(acc)}% accuracy.`)
-      : result === 'draw' ? `The position was drawn (${reason}). ${lesson.goal === 'win' ? 'Review the key ideas and try again.' : 'That counts as holding!'}` : `The position got away from you. ${lesson.goal === 'draw' ? 'Re-read the key ideas about opposition and hold again.' : 'Watch the coach\'s solution and then try again.'}`;
-    bubble(h('div', h('b', result === 'win' ? '🎉 Lesson complete' : 'Not this time'), h('div', msg), h('div.small.muted.mt', `Accuracy ${Math.round(acc)}%${hintsUsed ? ` · ${hintsUsed} hint${hintsUsed > 1 ? 's' : ''}` : ''}`)), result === 'win' ? 'good' : 'bad');
-    const nextBtn = opts.next ? h('button.btn' + (result === 'win' ? '.primary' : ''), { onclick: () => { alive = false; opts.next.run(); } }, icon('right', 16), opts.next.label) : null;
-    ctrl.replaceChildren(nextBtn, h('button.btn' + (nextBtn ? '' : '.primary'), { onclick: () => setMode('practice') }, icon('repeat', 16), 'Try again'), h('button.btn', { onclick: () => setMode('watch') }, 'Watch the coach'), h('button.btn', { onclick: () => { alive = false; back(); } }, opts.exitLabel || 'More lessons'));
-    if (opts.onFinish) { try { opts.onFinish({ result, acc, clean }); } catch (e) { console.warn(e); } }
+      : result_ === 'draw' ? `The position was drawn (${reason}). ${lesson.goal === 'win' ? 'Review the key ideas and try again.' : 'That counts as holding!'}` : `The position got away from you. ${lesson.goal === 'draw' ? 'Re-read the key ideas about opposition and hold again.' : 'Watch the coach\'s solution and then try again.'}`;
+    bubble(h('div', h('b', result_ === 'win' ? '🎉 Lesson complete' : 'Not this time'), h('div', msg), h('div.small.muted.mt', `Accuracy ${Math.round(acc)}%${hintsUsed ? ` · ${hintsUsed} hint${hintsUsed > 1 ? 's' : ''}` : ''}`)), result_ === 'win' ? 'good' : 'bad');
+    const nextBtn = opts.next ? h('button.btn' + (result_ === 'win' ? '.primary' : ''), { onclick: () => { alive = false; opts.next.run(); } }, icon('right', 16), opts.next.label) : null;
+    result(`${isEnd ? 'endgame' : 'middlegame'}:${lesson.id}`, result_ === 'win' || (result_ === 'draw' && lesson.goal !== 'win'), { label: `${lesson.name}`, href: `#/learn/${track}/${lesson.id}` });
+    noteTraining(`${isEnd ? 'endgame' : 'middlegame'}:${lesson.id}`); noteTraining(isEnd ? 'endgame' : 'gym');
+    const keep = !chess.isGameOver() ? h('button.btn', { onclick: () => { if (stopPlay) return; board.clearOverlays(); stopPlay = continuePlay({ ctx, board, fen: chess.fen(), side, host: after }); } }, icon('play', 16), 'Keep playing') : null;
+    ctrl.replaceChildren(...[nextBtn, keep].filter(Boolean), h('button.btn' + (nextBtn ? '' : '.primary'), { onclick: () => setMode('practice') }, icon('repeat', 16), 'Try again'), h('button.btn', { onclick: () => setMode('watch') }, 'Watch the coach'), h('button.btn', { onclick: () => { alive = false; back(); } }, opts.exitLabel || 'More lessons'));
+    if (opts.onFinish) { try { opts.onFinish({ result: result_, acc, clean }); } catch (e) { console.warn(e); } }
   }
 
-  reset(); if (opts.startMode === 'practice') setMode('practice'); else watch();
-  return () => { dropGame(); alive = false; token++; document.body.classList.remove('in-learn'); board.destroy(); };
+  if (mode === 'practice') setMode('practice'); else { reset(); watch(); }
+  return () => { if (stopPlay) stopPlay(); dropGame(); alive = false; token++; document.body.classList.remove('in-learn'); board.destroy(); };
 }

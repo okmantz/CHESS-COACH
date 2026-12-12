@@ -41,7 +41,7 @@ export const HIGHLIGHTS = [
 ];
 export const highlightById = (id) => HIGHLIGHTS.find((x) => x.id === id) || HIGHLIGHTS[0];
 
-export const ACCENTS = ['#7c9cff', '#38bdf8', '#2dd4bf', '#5fc88f', '#a3e635', '#f2b84b', '#fb923c', '#ef6b6b', '#f472b6', '#c084fc', '#a78bfa', '#94a3b8'];
+export const ACCENTS = ['#7c9cff', '#e3b04b', '#38bdf8', '#2dd4bf', '#5fc88f', '#a3e635', '#f2b84b', '#fb923c', '#ef6b6b', '#f472b6', '#c084fc', '#a78bfa', '#94a3b8'];
 
 export const THEMES = [
   { id: 'dark', name: 'Dark' },

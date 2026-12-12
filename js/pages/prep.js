@@ -88,7 +88,7 @@ export default async function prepPage(view, ctx) {
   /** What the three run sizes contain, in one line. */
   function contents(mode, list) {
     const c = P.MODES[mode];
-    return [`${plural(c.keyLines * list.length, 'Key line')}`, `${plural(c.gym * list.length, 'drill')}`, `${plural(c.puzzles, 'tactic')}`, `${plural(c.endgames, 'endgame')}`].join(' · ');
+    return [`${plural(Math.min(c.lines, 5 * list.length), 'Key line')}`, `${plural(c.gym * list.length, 'drill')}`, `${plural(c.puzzles, 'tactic')}`, `${plural(c.endgames, 'endgame')}`].join(' · ');
   }
 
   function runBanner(list) {
@@ -183,6 +183,7 @@ export default async function prepPage(view, ctx) {
     return h('div.card.tp-launch',
       h('div.row.between.nowrapr', h('div.grow', h('div.eyebrow', `${P.MODES[mode].label} · about ${stageMinutes(mode)} min`), h('div.small', P.stageContents(stage, mode, list))), st.complete ? h('span.tag.good', 'Complete') : h('span.tag', `${st.done}/${st.required}`)),
       h('div.mt-s', progress(st.pct, { height: 8 })),
+      stage === 'open' && st.complete ? h('button.btn.primary.block.big.mt', { onclick: () => { P.redeal(mode); ctx.navigate(P.stageStartHref('open', mode, list)); } }, icon('repeat', 18), 'Drill new variations') :
       href ? h('a.btn.primary.block.big.mt', { href }, icon('play', 18), label) : h('div.small.muted.mt', 'Nothing to practise yet.'),
       steps.length > 1 ? h('div.xs.muted.mt-s', 'In order: ' + steps.map((x) => x.label.toLowerCase()).join(', then ') + '.') : null);
   }
@@ -206,7 +207,7 @@ export default async function prepPage(view, ctx) {
     const cfg = P.MODES[mode];
     const left = st.items.filter((i) => !i.checked).length;
     const href = P.openingsDrillLink(mode, list, true);
-    const groups = list.map((c) => {
+    const groups = list.filter((c) => st.items.some((i) => i.course.id === c.id)).map((c) => {
       const rd = P.openingReadiness(c);
       const items = st.items.filter((i) => i.course.id === c.id);
       const unchecked = items.filter((i) => !i.checked);
@@ -217,7 +218,8 @@ export default async function prepPage(view, ctx) {
         h('div.tp-items', items.map((it) => h('div.tp-item' + (it.checked ? '.done' : ''), checkBtn(it), h('div.grow', h('div', it.label), h('div.xs.muted', it.sub)), it.role === 'main' ? h('span.tag.accent', 'Main line') : null))));
     });
     return h('div',
-      href ? h('a.btn.primary.block.big', { href }, icon('play', 18), left ? `Drill the ${plural(left, 'remaining line')}` : 'Drill them all again') : null,
+      left ? (href ? h('a.btn.primary.block.big', { href }, icon('play', 18), `Drill the ${plural(left, 'remaining line')}`) : null)
+        : h('button.btn.primary.block.big', { onclick: () => { P.redeal(mode); ctx.navigate(P.openingsDrillLink(mode, list, true)); } }, icon('repeat', 18), 'Drill new variations'),
       h('div.xs.muted.mt-s.mb', `Each line is played ${cfg.reps} time${cfg.reps === 1 ? '' : 's'} in a row, mixed across your openings.`),
       ...groups);
   }

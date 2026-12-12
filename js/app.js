@@ -36,7 +36,7 @@ let routeToken = 0;
 function applyTheme() {
   const s = store.get();
   applySkins(s.settings, s.profile);
-  const c = (!s.profile.color || s.profile.color === '#7c9cff' ? '#e3b04b' : s.profile.color);
+  const c = s.profile.color || '#7c9cff';
   const root = document.documentElement.style;
   root.setProperty('--accent', c);
   root.setProperty('--accent-soft', c + '24');

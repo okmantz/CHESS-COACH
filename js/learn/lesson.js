@@ -24,6 +24,7 @@ import { playChip, revealBelow, isPhone } from '../playout.js';
 import { countAttack } from '../attackcount.js';
 import { explainPanel } from '../explainui.js';
 import { continuePlay } from './continueplay.js';
+import { result, noteTraining } from '../adapt.js';
 
 const COLORS = { g: '#5fc88f', r: '#ef6b6b', b: '#62b8ff', y: '#f2b84b' };
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -105,6 +106,7 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
   const settings = store.get().settings;
   const steps = expand(lesson);
   const saved = lessonState(track, lesson.id);
+  let restoreFen = null, missedSteps = 0;
   let idx = 0, alive = true, chess = new Chess(lesson.fen || START), side = lesson.side || 'w';
   const solved = new Set();
   let timers = [];
@@ -152,6 +154,7 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
   const btnReset = h('button.btn', { onclick: () => resetSandbox() }, icon('repeat', 16), 'Reset');
   const btnNext = h('button.btn.primary.grow', { onclick: () => go(idx + 1) }, 'Continue', icon('right', 18));
   const tools = h('div.row');
+  const playRow = h('div.row.tight.mt-s');
   const dots = h('div.step-dots');
 
   const intro = h('div.card.lesson-head', h('div.row.nowrapr', h('div.course-icon', lesson.icon || '♞'), h('div.grow', h('h2', { style: { margin: 0 } }, lesson.name), h('div.small.muted', lesson.summary || '')), stepTag), h('div', { style: { height: '10px' } }), bar);
@@ -160,7 +163,7 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
   root.replaceChildren(
     h('div.row.between.learn-top', h('button.back', { onclick: () => { alive = false; back(); } }, icon('left', 16), backLabel)),
     h('div.game-layout.learn-layout', h('div.board-col', h('div.board-box', board.el), dots),
-      h('div.side-col', intro, h('div.card.lesson-card', titleEl, coachBox, taskBox, feedback, after, tools), h('div.learn-actions', btnBack, btnNext))));
+      h('div.side-col', intro, h('div.card.lesson-card', titleEl, coachBox, taskBox, feedback, after, tools, playRow), h('div.learn-actions', btnBack, btnNext))));
 
   function updateChrome() {
     stepTag.textContent = `${Math.min(idx + 1, steps.length)} / ${steps.length}`;
@@ -190,6 +193,9 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
     if (i < 0) return;
     if (i >= steps.length) return finish();
     clearTimers(); clearAfter(); stepToken++;
+    // put the lesson's own position back if you were moving pieces around
+    if (restoreFen) { chess = new Chess(restoreFen); board.setPosition(chess.fen(), { animate: false, check: checkSquare(chess) }); restoreFen = null; }
+    playRow.replaceChildren();
     idx = i; wrongCount = 0; assisted = false; linePos = 0; picked = new Set();
     board.setSquareMode(null); board.setInteractive(false);
     feedback.replaceChildren(); taskBox.replaceChildren(); coachBox.replaceChildren(); tools.replaceChildren();
@@ -205,9 +211,30 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
     else if (st.t === 'tap') runTap(st);
     else if (st.t === 'quiz') runQuiz(st);
     else if (st.t === 'sandbox') runSandbox(st);
+    // explanation and question steps: the pieces still move, and you can play the position against the computer
+    if (st.t === 'say' || st.t === 'quiz') board.setInteractive(true);
+    if (st.t !== 'move' && st.t !== 'sandbox') playRow.replaceChildren(playButton());
     updateChrome();
     if (isPhone()) window.scrollTo({ top: 0 });
     if (idx > (saved.step || 0)) { mark(track, lesson.id, () => ({ step: idx })); saved.step = idx; }
+  }
+
+  /** Where this step's position ends up once any demonstration has finished. */
+  function stepEndFen(st) {
+    const c = new Chess(chess.fen());
+    if (st.t === 'say' && st.play) { const d = new Chess(st.fen || chess.fen()); for (const m of st.play) { try { d.move(m); } catch (e) { break; } } return d.fen(); }
+    return c.fen();
+  }
+  function playButton() {
+    return h('button.btn.small', { type: 'button', onclick: () => {
+      const st = steps[idx] || {};
+      clearTimers(); clearAfter(); board.setSquareMode(null); board.clearOverlays();
+      if (!restoreFen) restoreFen = stepEndFen(st);
+      board.setPosition(chess.fen(), { animate: false, check: checkSquare(chess) });
+      const back_ = h('button.btn.small', { type: 'button', onclick: () => go(Math.min(idx, steps.length - 1)) }, icon('undo', 15), 'Back to the lesson');
+      playRow.replaceChildren(back_);
+      stopPlay = continuePlay({ ctx, board, fen: chess.fen(), side: st.side || lesson.side || 'w', host: after, intro: 'Play it out. You move your side and the computer answers.' });
+    } }, icon('play', 15), 'Play this position');
   }
 
   /** Kasparov's count: show attackers vs defenders around the king named by st.meter ('w' or 'b'). */
@@ -267,6 +294,11 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
   function onUserMove(m) {
     const st = steps[idx];
     if (st.t === 'sandbox') return sandboxMove(m);
+    if (st.t === 'say' || st.t === 'quiz') {
+      if (!restoreFen) restoreFen = stepEndFen(st);
+      clearTimers(); board.clearOverlays();
+      return sandboxMove(m);
+    }
     if (st.t !== 'move' || solved.has(idx) && !st.again) return false;
     let mv;
     const probe = new Chess(chess.fen());
@@ -318,6 +350,7 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
       msg += ' Think again about the idea of this lesson.';
     }
     say(msg, 'bad');
+    if (wrongCount === 1) missedSteps++;
     board.setPosition(chess.fen(), { animate: false, check: checkSquare(chess) });
     board.setMarks({ [mv.to]: 'bad' });
     setTimeout(() => { if (alive) board.setMarks(marksOf(st)); }, 900);
@@ -449,8 +482,12 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
   function finish() {
     clearAfter();
     clearTimers(); board.setInteractive(false); board.setSquareMode(null);
+    playRow.replaceChildren(); restoreFen = null;
     const first = !saved.done;
     mark(track, lesson.id, (l) => ({ done: true, n: (l.n || 0) + 1, step: steps.length }));
+    result(`lesson:${track}/${lesson.id}`, missedSteps <= 1, { label: `Redo ${lesson.name}`, href: `#/learn/${track}/${lesson.id}` });
+    noteTraining(`lesson:${track}/${lesson.id}`);
+    missedSteps = 0;
     store.logActivity('lessons'); trackPlan({ kind: 'lesson', track, id: lesson.id });
     sfx('win');
     ctx.refreshChrome && ctx.refreshChrome();
@@ -462,6 +499,7 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
         nextLesson ? h('a.btn.primary', { href: nextLesson.href }, `Next: ${nextLesson.name}`, icon('right', 16)) : null,
         lesson.practice ? h('a.btn', { href: lesson.practice.href }, lesson.practice.label) : null,
         h('button.btn', { onclick: () => go(0) }, icon('repeat', 16), 'Review lesson'),
+        playButton(),
         h('button.btn.ghost', { onclick: () => { alive = false; back(); } }, `Back to ${backLabel}`))));
     btnNext.disabled = true; btnBack.disabled = false;
     steps.forEach((_, i) => solved.add(i)); updateChrome();

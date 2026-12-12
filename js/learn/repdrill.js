@@ -23,6 +23,7 @@ import { normLines } from '../pvutil.js';
 import { povWin } from '../evalmath.js';
 import { buildQueue, keysOf, recordAttempt, statOf, MAX_BOX, drillStreak, lineState } from '../myrep.js';
 import { trackPlan } from '../plan.js';
+import { recordMiss, noteTraining } from '../adapt.js';
 
 const treeCache = new Map();
 const treeOf = (course) => { if (!treeCache.has(course.id)) treeCache.set(course.id, buildTree(course)); return treeCache.get(course.id); };
@@ -85,7 +86,7 @@ export function repertoireDrill(root, ctx, opts = {}) {
     tree = treeOf(course); node = tree; chess = new Chess();
     mistakes = 0; hints = 0; hintLevel = 0; wrongHere = 0; finished = false; leafLines = [];
     const st = item.state;
-    guided = !item.retry && (mode === 'new' || (mode !== 'surprise' && st === 'new'));
+    guided = !opts.drillOnly && !item.retry && (mode === 'new' || (mode !== 'surprise' && st === 'new'));
     retrying = !!item.retry;
     board.flip(course.side); board.clearOverlays(); show(null, false);
     say.replaceChildren(); after.replaceChildren();
@@ -207,9 +208,13 @@ export function repertoireDrill(root, ctx, opts = {}) {
     if (!alive) return false;
     if (verdict && verdict.fine) { b.className = 'say'; } else { mistakes++; board.shake(); sfx('bad'); b.className = 'say bad'; }
     statLine();
-    box.replaceChildren(...(verdict ? verdict.nodes : [h('b', `${mv.san} is not your repertoire move.`)]),
-      h('div.small.mt-s', 'You play ', h('b', want.san), want.note ? `: ${want.note}` : ' here.'),
-      h('div.row.tight.mt-s', playChip(`Play ${want.san}`, () => playSuggested(want.san))));
+    // drill training: the first miss does not give the answer away
+    const hideAnswer = opts.drillOnly && wrongHere < 2;
+    box.replaceChildren(...(hideAnswer ? [h('b', `${mv.san} is not the move.`), ' Think again: what is your setup here, and what are they threatening?']
+      : [...(verdict ? verdict.nodes : [h('b', `${mv.san} is not your repertoire move.`)]),
+        h('div.small.mt-s', 'You play ', h('b', want.san), want.note ? `: ${want.note}` : ' here.'),
+        h('div.row.tight.mt-s', playChip(`Play ${want.san}`, () => playSuggested(want.san)))]));
+    if (verdict && !verdict.fine) recordMiss({ source: 'opening', fen: chess.fen(), best: uciOf(new Chess(chess.fen()).move(want.san)), played: uciOf(mv), san: mv.san, bestSan: want.san, phase: 'opening' });
     locked = false; board.setArrows([]);
     if (wrongHere >= 3) reveal();
     return false;
@@ -284,6 +289,7 @@ export function repertoireDrill(root, ctx, opts = {}) {
       if (outcome !== 'study') { store.observe({ skill: 'openings', level: 1300, score: clean ? 1 : 0, weight: 0.5 }); store.tick('lesson'); }
       store.logActivity('lessons');
       trackPlan({ kind: 'rep' });
+      noteTraining('opening');
       results.push({ course, li: item.li, outcome, name: mode === 'surprise' ? course.lines[leafLines[0]].name : course.lines[item.li].name });
       if (outcome === 'slips' && !item.retry && !item.of) retries.push({ ...item, retry: true, state: 'due' });
     }

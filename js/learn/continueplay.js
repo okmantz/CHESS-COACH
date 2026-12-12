@@ -13,6 +13,7 @@ import { currentRung } from '../ladder.js';
 import { play as sfx, playForMove } from '../sound.js';
 import { revealBelow } from '../playout.js';
 import { createRecorder, resultOf } from '../gamelog.js';
+import { recordMiss } from '../adapt.js';
 
 /**
  * Take over `board` and play on from `fen`.
@@ -20,7 +21,7 @@ import { createRecorder, resultOf } from '../gamelog.js';
  * @param host  element that receives the coach panel
  * @returns stop() — restores the board's previous handlers and removes the panel
  */
-export function continuePlay({ ctx, board, fen, side, host, onExit = null }) {
+export function continuePlay({ ctx, board, fen, side, host, onExit = null, intro }) {
   const chess = new Chess(fen);
   const prev = { onMove: board.o.onMove, canSelect: board.o.canSelect, legalTargets: board.o.legalTargets, interactive: board.o.interactive };
   let alive = true, locked = true, token = 0, explain = null, strong = true;
@@ -104,6 +105,7 @@ export function continuePlay({ ctx, board, fen, side, host, onExit = null }) {
         say(h('div', h('div.row.tight', classBadge(j.cls), h('b', mv.san)), h('div.small', narrateInsight(ins, { max: 2 }).join(' ')),
           !good && bestSan ? h('div.row.tight.mt-s', h('button.play-chip', { onclick: () => { takeback(); explainAt(before, j.best); } }, icon('eye', 14), `Take back and show why ${bestSan}`)) : null), good ? 'good' : 'bad');
         sfx(good ? 'good' : 'bad');
+        if (j.loss >= 10 && bestSan) recordMiss({ source: 'play', fen: before, best: j.best, played: uciOf(mv), san: mv.san, bestSan, loss: j.loss });
         store.logActivity('lessons', 0);
       }
     } catch (e) { /* keep playing without a verdict */ }
@@ -142,7 +144,7 @@ export function continuePlay({ ctx, board, fen, side, host, onExit = null }) {
   }
 
   show(null);
-  say(`You are ${side === 'w' ? 'White' : 'Black'}. Convert the position — I will check every move.`);
+  if (intro !== null) say(intro || `You are ${side === 'w' ? 'White' : 'Black'}. Convert the position — I will check every move.`);
   turn();
   return stop;
 }

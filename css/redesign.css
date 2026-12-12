@@ -111,3 +111,16 @@ body.in-game .subnav, body.in-review .subnav, body.in-learn .subnav { display: n
 
 @media (prefers-reduced-motion: reduce) { .td-bar i, .pr-bar i, .btn.primary:active { transition: none; transform: none; } }
 @media (min-width: 960px) { .tc-page .board-col .board-box { width: min(100%, calc(100vh - 220px)); margin-inline: auto; } }
+
+/* Today: Tournament prep is the flagship, directly under the training button */
+.td-prep { display: flex; align-items: center; gap: 14px; margin: 0 0 14px; padding: 16px; border-radius: var(--radius-lg); border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--text); text-decoration: none; }
+.td-prep:active { transform: translateY(1px); }
+.td-prep-ic { flex: none; width: 48px; height: 48px; display: grid; place-items: center; border-radius: 14px; background: var(--accent); color: var(--accent-ink, #0b1020); }
+.td-prep .grow { min-width: 0; }
+.td-prep .grow b { display: block; font-family: var(--font-display); font-size: 1.25rem; }
+.td-prep .grow small { display: block; color: var(--muted); font-size: .82rem; }
+.td-prep .td-bar { display: block; height: 6px; margin-top: 8px; border-radius: 99px; background: var(--surface-3); overflow: hidden; }
+.td-prep .td-bar i { display: block; height: 100%; background: var(--accent); }
+.td-prep-go { flex: none; text-align: right; }
+.td-prep-go b { display: block; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.td-prep-go small { color: var(--muted); font-size: .72rem; }

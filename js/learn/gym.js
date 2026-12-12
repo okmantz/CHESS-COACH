@@ -19,6 +19,8 @@ import { winPct } from '../evalmath.js';
 import { realThreat, punishment, sanOf } from '../program/feedback.js';
 import { TRAINBANK } from '../data/trainbank.js';
 import { makeRound } from './safecheck.js';
+import { continuePlay } from './continueplay.js';
+import { recordMiss, result, noteTraining } from '../adapt.js';
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const shuffle = (a) => a.map((x) => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map((x) => x[1]);
@@ -97,6 +99,22 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
   const status = h('div.small.muted');
   const panel = h('div.pg-panel');
   const actions = h('div.learn-actions');
+  const playHost = h('div');
+  let stopPlay = null;
+  /** Make the board fully playable from this position: you move, the computer answers, the coach grades each move. */
+  function startPlay() {
+    if (stopPlay || !pos) return;
+    board.setSquareMode(null);
+    board.setPosition(pos.fen, { check: checkSquare(chess) });
+    stopPlay = continuePlay({ ctx, board, fen: pos.fen, side: pos.color, host: playHost, intro: null });
+  }
+  const endPlay = () => { if (stopPlay) { stopPlay(); stopPlay = null; } playHost.replaceChildren(); };
+  /** Leave the question and just play it. */
+  function playInstead() {
+    locked = true; board.clearOverlays(); startPlay();
+    show(h('div.card', h('b', 'Play it out'), h('div.small.muted', `You are ${side()}. Move any of your pieces.`)), ideasBlock());
+    bar(btn('Next drill', newRound, '.primary.grow', 'right'));
+  }
   const select = h('select.pg-select', { 'aria-label': 'Drill type', onchange: (e) => { only = e.target.value || null; newRound(); } },
     h('option', { value: '' }, 'Mixed drills'), Object.entries(DRILLS).map(([id, d]) => h('option', { value: id }, d.name)));
   select.value = only || '';
@@ -104,7 +122,7 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
   document.body.classList.add('in-learn');
   root.append(
     h('div.row.between.learn-top', h('button.back', { type: 'button', onclick: leave }, icon('left', 16), 'Back'), select, tag),
-    h('div.game-layout.learn-layout', h('div.board-col', h('div.board-box', board.el), status), h('div.side-col', panel, actions)));
+    h('div.game-layout.learn-layout', h('div.board-col', h('div.board-box', board.el), status), h('div.side-col', panel, playHost, actions)));
 
   const bar = (...kids) => actions.replaceChildren(h('div.row.pg-actions', ...kids));
   const btn = (label, fn, cls = '', ic = null) => h('button.btn' + cls, { type: 'button', onclick: fn }, ic ? icon(ic, 16) : null, label);
@@ -114,6 +132,7 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
 
   async function newRound() {
     const my = ++token;
+    endPlay();
     locked = true; board.setInteractive(false); board.setSquareMode(null); board.clearOverlays();
     panel.replaceChildren(h('div.row', h('span.spinner'), h('span.muted', 'Playing past your opening to a fresh middlegame…')));
     actions.replaceChildren();
@@ -183,7 +202,7 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
         board.setMarks(Object.fromEntries(t.squares.map((s) => [s, ok ? 'good' : 'warn'])));
         finish(ok, t.text);
       });
-      bar(btn('Show me', () => { board.setMarks(Object.fromEntries(t.squares.map((s) => [s, 'warn']))); finish(false, t.text); }, '.grow', 'eye'), btn('Skip', newRound));
+      bar(btn('Show me', () => { board.setMarks(Object.fromEntries(t.squares.map((s) => [s, 'warn']))); finish(false, t.text); }, '.grow', 'eye'), btn('Play it', playInstead, '', 'play'), btn('Skip', newRound));
     } else if (drill === 'safe') {
       askSafe();
     } else if (drill === 'worst') {
@@ -197,7 +216,7 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
         board.setMarks({ [w.square]: 'good' });
         finish(ok, `Your ${NAMES[w.type]} on ${w.square} is doing the least. Find it a better square, or trade it.`);
       });
-      bar(btn('Show me', () => { board.setMarks({ [w.square]: 'good' }); finish(false, `The worst piece is the ${NAMES[w.type]} on ${w.square}.`); }, '.grow', 'eye'), btn('Skip', newRound));
+      bar(btn('Show me', () => { board.setMarks({ [w.square]: 'good' }); finish(false, `The worst piece is the ${NAMES[w.type]} on ${w.square}.`); }, '.grow', 'eye'), btn('Play it', playInstead, '', 'play'), btn('Skip', newRound));
     } else if (drill === 'plan') {
       const good = info.plan.plan;
       const opts = shuffle([{ text: good.title, ok: true }, ...shuffle(GENERIC_PLANS.filter((p) => !p.ids.includes(good.id))).slice(0, 2).map((p) => ({ text: p.text, ok: false, why: p.why }))]);
@@ -206,7 +225,7 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
         board.setArrows(good.arrows || []);
         finish(o.ok, `${o.ok ? '' : `${o.why} The position asks for: ${good.title}. `}${good.text} ${good.how || ''}`);
       } }, o.text)))));
-      bar(btn('Skip', newRound, '.grow'));
+      bar(btn('Play it', playInstead, '.grow', 'play'), btn('Skip', newRound));
     } else if (drill === 'attack') {
       const { count, king } = info.attack;
       const mine = king !== pos.color;
@@ -217,7 +236,7 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
         board.setMarks({ ...Object.fromEntries(count.attackers.map((s) => [s, 'warn'])), ...Object.fromEntries(count.defenders.map((s) => [s, 'good'])) });
         finish(v === count.verdict, `${count.text} Attackers are marked in orange, defenders in green.`);
       };
-      bar(btn('More attackers', () => answer('attack'), '.grow'), btn('Level', () => answer('even'), '.grow'), btn('More defenders', () => answer('defend'), '.grow'));
+      bar(btn('More attackers', () => answer('attack'), '.grow'), btn('Level', () => answer('even'), '.grow'), btn('More defenders', () => answer('defend'), '.grow'), btn('Play it', playInstead, '', 'play'));
     }
   }
 
@@ -238,7 +257,7 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
     board.setArrows([{ from: r.from, to: r.to }]);
     show(card(h('h3.m0', `Is ${r.san} safe, or a blunder?`), h('p.small.muted', 'Check every capture and check they have after it.')));
     const ans = (v) => { if (!locked) finish(v === r.want, r.want === 'blunder' ? `${r.san} is a blunder. ${punishment(r.fen, r.uci, r.j)}` : `${r.san} is safe: nothing wins material after it.`); };
-    bar(btn('Safe', () => ans('safe'), '.big.grow', 'check'), btn('Blunder', () => ans('blunder'), '.big.grow', 'x'));
+    bar(btn('Safe', () => ans('safe'), '.big.grow', 'check'), btn('Blunder', () => ans('blunder'), '.big.grow', 'x'), btn('Play it', playInstead, '', 'play'));
   }
 
   async function userMove(m) {
@@ -272,6 +291,7 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
         : `${san} is not it. ${punishment(fen, uci, j)} The move was ${bestSan}.`;
     chess = new Chess(fen); board.setPosition(fen, { check: checkSquare(chess) });
     if (best) board.setArrows([{ from: best.slice(0, 2), to: best.slice(2, 4) }]);
+    if (!right && uci) recordMiss({ source: 'gym', fen, best, played: uci, san, bestSan, phase: 'middlegame', tag: drill === 'tactic' ? 'missed-capture' : 'positional', loss: j ? j.loss : 15 });
     finish(right, msg, why);
   }
 
@@ -282,16 +302,22 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
     const score = ok ? 3 : 1;
     store.update((s) => { const g = s.gym || (s.gym = { rounds: 0, points: 0, best: 0, by: {} }); g.rounds++; g.points += score; g.best = Math.max(g.best || 0, score); g.last = Date.now(); g.by = g.by || {}; const d = g.by[drill] || (g.by[drill] = { done: 0, right: 0 }); d.done++; if (ok) d.right++; });
     store.observe({ skill: 'openings', level: 1200, score: ok ? 1 : 0, weight: 0.4 });
+    const where = own ? `&c=${own.map((c) => c.id).join(',')}` : '';
+    result(`gym:${drill}`, ok, { label: `${DRILLS[drill].name} drills`, href: `#/learn/middlegames/gym?kind=${drill}${where}` });
+    noteTraining(`gym:${drill}`); noteTraining('gym');
     if (onRound && pos.courseId) { try { onRound({ courseId: pos.courseId, score }); } catch (e) { console.warn(e); } }
     show(h('div.gym-fb', { class: ok ? 'ok' : 'no' }, h('b', ok ? `✓ ${streak > 1 ? `${streak} in a row. ` : ''}` : '✗ '), text), extra, ideasBlock());
     tag.textContent = goal && onContinue ? `${Math.min(played, goal)}/${goal}` : `${played} done`;
     const reached = !!(goal && onContinue && played >= goal);
     if (reached) bar(btn('One more', newRound), btn('Continue your prep', () => { alive = false; document.body.classList.remove('in-learn'); onContinue(); }, '.primary.grow', 'right'));
     else bar(btn('Next drill', newRound, '.primary.grow', 'right'));
+    // the position stays live: carry on playing it against the computer
+    startPlay();
+    const host = panel.parentElement; host.scrollTop = 0; setTimeout(() => { if (alive) host.scrollTop = 0; }, 350);
   }
 
   newRound();
-  return () => { alive = false; board.destroy(); document.body.classList.remove('in-learn'); };
+  return () => { alive = false; endPlay(); board.destroy(); document.body.classList.remove('in-learn'); };
 }
 
 // plausible-but-wrong answers; each lists the plan ids it would be right for, so a distractor is never accidentally correct

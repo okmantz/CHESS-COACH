@@ -29,7 +29,7 @@ export default async function repertoirePage(view, ctx) {
     const again = (m) => ctx.navigate(`#/repertoire/drill?mode=${m || mode}${ids ? `&c=${ids.join(',')}` : ''}${only ? `&line=${only.join(',')}` : ''}${mode === 'repeat' || only ? `&reps=${reps}` : ''}`);
     // inside a Tournament prep run the last screen leads on to the next stage
     const inRun = ctx.query.from === 'prep' && Prep.isRun();
-    teardown = repertoireDrill(root, ctx, { mode, ids, only, reps, back: () => ctx.navigate(ctx.query.from === 'prep' ? '#/prep/openings' : '#/repertoire'), again,
+    teardown = repertoireDrill(root, ctx, { mode, ids, only, reps, drillOnly: ctx.query.from === 'prep' || ctx.query.from === 'today', back: () => ctx.navigate(ctx.query.from === 'prep' ? '#/prep/openings' : ctx.query.from === 'today' ? '#/' : '#/repertoire'), again,
       next: inRun ? { label: `Next: ${Prep.STAGE_INFO[Prep.nextStage('open')].label}`, run: () => ctx.navigate(Prep.stageHref(Prep.nextStage('open'))) } : null });
     return () => teardown();
   }
