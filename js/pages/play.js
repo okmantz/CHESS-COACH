@@ -11,7 +11,7 @@ import { opponentStage, coachDock, moveStrip } from '../gameui.js';
 import { opponentPicker } from '../ladderui.js';
 import { roadStrip } from '../ladderui.js';
 import { react, best as bestReaction, line as personaLine } from '../personas.js';
-import { currentRung } from '../ladder.js';
+import { botFor } from '../brain.js';
 import { buildPgn, START_FEN, evalToCp } from '../analysis.js';
 import { makeHint } from '../coach.js';
 import { play as sfx, playForMove } from '../sound.js';
@@ -61,7 +61,7 @@ function setupView(resumable, onStart, onResume) {
   const s = store.get();
   const rating = Math.round(s.rating.value);
   const last = JSON.parse(localStorage.getItem('chesscoach.lastsetup') || 'null') || {};
-  const cfg = { level: last.level || Math.min(currentRung(), closestLevel(rating) + 1), color: last.color || 'w', tc: last.tc || s.settings.defaultTime || 'unlimited', rated: last.rated !== false };
+  const cfg = { level: last.level || botFor(rating), color: last.color || 'w', tc: last.tc || s.settings.defaultTime || 'unlimited', rated: last.rated !== false };
   const rk = rankOf(s.rating.value);
   const root = h('div.page');
 
@@ -101,9 +101,6 @@ function setupView(resumable, onStart, onResume) {
     pageHead('Play', { eyebrow: 'New game', sub: 'Pick an opponent, a colour and a clock — or let the coach guide you through a game.' }),
     resumable ? h('div.resume-banner', h('span.stat-ic', icon('play', 20)), h('div.grow', h('b', 'Game in progress'), h('div.small.muted', `vs ${levelByN(resumable.level).who} · ${resumable.sans.length} moves played`)),
       h('button.btn.primary', { onclick: () => onResume(resumable) }, 'Resume'), h('button.btn.ghost', { onclick: () => { localStorage.removeItem(LIVE_KEY); location.hash = '#/play?new=1'; location.reload(); } }, 'Abandon')) : null,
-    h('div.mode-grid',
-      mode('featured', '🤝', 'Play with Coach', 'A guided game: the coach asks the right questions before you move, stops blunders and reviews your habits.', '#/coach-play', 'Recommended'),
-      mode('', '👥', 'Play a friend', 'Share one screen. The board can turn each move, and the coach can explain with arrows.', '#/two-player')),
     h('div.rating-card', h('div.rank-ring', { style: { '--p': rk.progress * 100, '--c': rk.color } }, h('div', h('b', String(rating)), h('span', rk.name))),
       h('div.grow', h('b', provisional ? 'Provisional rating' : `${rk.name} · ${rating}`),
         h('div.small.muted', provisional ? `${PROVISIONAL_GAMES - s.rating.games} more rated games to settle your rating. It moves fast at first.` : rk.next ? `${Math.round(rk.next.min - s.rating.value)} points to ${rk.next.name}` : 'Top rank reached'),
@@ -392,7 +389,7 @@ function gameView(view, ctx, cfg, resume, back, rematch) {
     const crowns = crownsFor({ outcome, hints: hintsUsed, takebacks });
     recordCrowns(L.n, crowns);
     const id = rec.finish(sans, { result, outcome, reason, pgn, tc: tc.id, rated, ratingDelta: Math.round(delta), ratingAfter: Math.round(newR), helped: st.helped, hints: hintsUsed, takebacks, crowns });
-    store.logActivity('games'); localStorage.removeItem(LIVE_KEY);
+    store.logActivity('games'); if (sans.length >= 12) store.tick('game'); localStorage.removeItem(LIVE_KEY);
     trackPlan({ kind: 'play' });
     sfx(outcome === 'win' ? 'win' : 'end');
     ctx.refreshChrome();

@@ -10,7 +10,8 @@ export const prog = () => store.get().program || null;
 export function priorRating(selfRating = null) {
   const s = store.get();
   const signs = [];
-  if (selfRating) signs.push([selfRating, 2]);
+  const own = selfRating || (s.profile.ext && s.profile.ext.rating);
+  if (own) signs.push([own, 2]);
   if (s.rating.games >= 3) signs.push([s.rating.value, Math.min(3, s.rating.games / 4)]);
   if (s.puzzles.attempts >= 10) signs.push([s.puzzles.rating, 1]);
   if (!signs.length) return { mu: 900, sd: 550 };
@@ -21,11 +22,20 @@ export function priorRating(selfRating = null) {
 export function create(selfRating = null, minutes = 30) {
   const prior = priorRating(selfRating);
   const skills = {};
-  for (const sk of SKILLS) skills[sk.id] = freshSkill(prior.mu + TEST_SHIFT, prior.sd);
-  store.update((s) => { s.program = { created: Date.now(), minutes, skills, seen: {}, queue: [], habits: {}, history: [], assessment: null, session: null, sessionsDone: 0, assessed: null }; });
+  const learned = (prog() && prog().skills) || {};
+  // keep what the app already learned from your games and drills, just less sure of it
+  for (const sk of SKILLS) skills[sk.id] = learned[sk.id] && learned[sk.id].n ? { ...learned[sk.id], sd: Math.max(learned[sk.id].sd, 300) } : freshSkill(prior.mu + TEST_SHIFT, prior.sd);
+  store.update((s) => { const old = s.program || {}; s.program = { created: Date.now(), seen: {}, queue: [], habits: {}, history: [], assessment: null, session: null, sessionsDone: 0, assessed: null, ...old, minutes, skills }; });
   return prog();
 }
 const TEST_SHIFT = 100;
+
+/** Make sure there is a skills map to train against, without forcing the assessment first. */
+export function ensure() {
+  const p = prog();
+  if (!p || !SKILLS.every((k) => p.skills && p.skills[k.id])) create(null, (p && p.minutes) || 30);
+  return prog();
+}
 
 export const games = () => { const r = store.get().rating; return { rating: r.value, count: r.games }; };
 export function estimate() {
@@ -47,6 +57,7 @@ export function record(item, score, { habits = [], weight = 1 } = {}) {
     for (const id of habits) p.habits[id] = (p.habits[id] || 0) + 1;
   });
   markDaily('puzzle');
+  store.tick('item');
   store.logActivity('puzzles');
 }
 

@@ -1,92 +1,58 @@
+// Today: your level, your next goal, and one button. Everything else lives behind the other four tabs.
 import * as store from '../store.js';
-import { h, icon, emptyState } from '../ui.js';
-import { rankOf } from '../rating.js';
-import { ensureTodayPlan, currentProfile } from '../plan.js';
-import { runTask } from '../components.js';
-import { nextAction, repertoireStatus } from '../myrep.js';
+import { h, icon } from '../ui.js';
+import { miniBoard } from '../miniboard.js';
 import { countsAsGame } from '../gamelog.js';
-import { gameRow } from './analyze.js';
-import { roadStrip } from '../ladderui.js';
-import { currentRung, tier, isPassed } from '../ladder.js';
-import { avatarEl } from '../avatars.js';
-import { nextStepCard } from '../guideui.js';
-import { programCard } from '../program/card.js';
+import { buildToday, playerLevel, nextGoal, focusSkills, styleProfile } from '../brain.js';
 
-const greeting = () => { const hr = new Date().getHours(); return hr < 5 ? 'Still up' : hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening'; };
-
-function statTile(ic, value, label, { href, color } = {}) {
-  const body = [h('span.stat-ic', { style: color ? { '--c': color } : null }, icon(ic, 20)), h('div.stat-txt', h('b', String(value)), h('span', label))];
-  return href ? h('a.stat-tile', { href }, ...body) : h('div.stat-tile', ...body);
-}
-
-export default async function home(view, ctx) {
+export default async function home(view) {
   const s = store.get();
-  const rk = rankOf(s.rating.value);
-  const plan = ensureTodayPlan();
-  const prof = currentProfile();
-  const done = plan.items.filter((i) => i.done).length;
-  const last = s.games[0];
+  const level = playerLevel(s), goal = nextGoal(level);
+  const steps = buildToday(s, { date: store.today() });
+  const next = steps.find((x) => !x.done);
+  const done = steps.filter((x) => x.done).length;
+  const minutes = steps.filter((x) => !x.done).reduce((a, x) => a + x.mins, 0);
   const live = localStorage.getItem('chesscoach.live');
-  const counted = s.games.filter(countsAsGame);
-  const wins = counted.filter((g) => g.outcome === 'win').length;
-  const played = counted.length;
-  const unreviewed = played && !s.games.some((g) => g.review);
+  const style = styleProfile(s.games);
+  const known = s.games.some((g) => g.review) || s.mistakes.length;
+  const worst = s.mistakes.filter((m) => (m.due || 0) <= Date.now()).sort((a, b) => b.loss - a.loss)[0];
+  const floor = [0, 600, 800, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2400, 2600].filter((x) => x <= level).pop() || 0;
+  const pct = Math.max(4, Math.min(100, ((level - floor) / (goal - floor)) * 100));
 
-  const subtitle = played
-    ? `${rk.name}${rk.next ? ` · ${Math.max(0, Math.round(rk.next.min - s.rating.value))} points to ${rk.next.name}` : ''}. Your coach is studying your games to build your plan.`
-    : 'Play a few games against the computer — your rating starts at 600 and adjusts quickly as you win and lose.';
+  const hero = h('section.td-hero',
+    worst ? h('a.td-board', { href: '#/teacher?from=mistakes', 'aria-label': 'Argue this position with the coach' },
+      miniBoard(worst.fen, { orientation: worst.color, arrows: [{ from: worst.played.slice(0, 2), to: worst.played.slice(2, 4), color: '#e8695f' }], label: 'A position from your game' }),
+      h('span', `You played ${worst.san} here. Find better.`)) : null,
+    h('div.td-next',
+      next ? h('h2', next.title) : h('h2', 'Training done for today'),
+      h('p', next ? next.why : 'Play another game, or argue a position with the coach. Anything you do still counts.'),
+      h('a.btn.primary.big.block', { href: next ? next.href : '#/teacher' }, icon(next ? 'play' : 'swords', 18), next ? (done ? 'Continue training' : 'Start training') : 'Open the Teacher'),
+      next ? h('div.td-meta', `About ${minutes} minutes left`) : null));
 
-  const quick = (ic, title, sub, href, color) => h('a.quick', { href }, h('span.stat-ic', { style: { '--c': color } }, icon(ic, 20)), h('b', title), h('span', sub));
+  const list = h('ol.td-steps', steps.map((x, i) => h('li', { class: x.done ? 'done' : x === next ? 'next' : '' },
+    h('a', { href: x.href },
+      h('span.td-num', x.done ? icon('check', 15) : String(i + 1)),
+      h('span.grow', h('b', x.title), h('small', x.progress && !x.done && x.progress[0] ? `${x.progress[0]} of ${x.progress[1]} done` : `${x.mins} min`)),
+      icon('right', 16)))));
 
-  const goal = (() => {
-    const n = currentRung(), t = tier(n), complete = isPassed(10);
-    return h('div.card.road-card',
-      h('a.row.nowrapr', { href: '#/coach-play', style: { color: 'inherit', textDecoration: 'none' } },
-        avatarEl({ kind: 'portrait', value: t.avatar }, 56, { square: true, ring: t.color }),
-        h('div.grow', h('div.eyebrow', complete ? 'Road complete' : 'Your road to 2600'), h('b', complete ? 'You beat every opponent' : `Next: beat ${t.who} (${t.elo})`), h('div.small.muted', 'Play with Coach — it guides you at every step.')),
-        icon('right', 18)),
-      h('div.mt', roadStrip({})));
-  })();
+  const focus = focusSkills(s).slice(0, 3);
+  const learned = known
+    ? h('section.td-block',
+      h('div.td-block-head', h('h3', 'What I am working on with you'), h('a', { href: '#/coach' }, 'See all')),
+      h('div.td-focus', focus.map((f) => h('a', { href: `#/program/drill/${f.id}` }, h('b', f.name), h('small', f.why), h('span.td-go', 'Train')))),
+      style.traits[0] ? h('p.td-trait', style.traits[0]) : null)
+    : h('section.td-block.td-import',
+      h('h3', 'Teach me how you play'),
+      h('p', 'Import your recent Chess.com or Lichess games. The coach reviews them and builds your training from your real mistakes.'),
+      h('a.btn.primary', { href: '#/coach?import=1' }, icon('download', 16), 'Import my games'));
 
-  const training = h('div.card',
-    h('div.row.between.mb', { style: { marginBottom: '14px' } }, h('div.card-title', { style: { margin: 0 } }, icon('target', 18), 'Today’s training'), h('span.tag', { class: done === plan.items.length ? 'good' : 'accent' }, `${done}/${plan.items.length} done`)),
-    h('div.train-list', plan.items.map((it) => h('button.task', { class: it.done ? 'done' : '', onclick: () => runTask(it), style: { textAlign: 'left', width: '100%' } }, h('div.tick', icon('check', 14)), h('div.grow', h('b', it.label), h('div.xs.muted', it.why)), icon('right', 16)))),
-    plan.streak ? h('div.small.muted.mt', { style: { marginBottom: 0 } }, `🔥 ${plan.streak}-day training streak`) : null);
-
-  const repHome = (() => {
-    const na = nextAction(), st = repertoireStatus();
-    return h('a.card.click.rep-banner', { href: na.href }, h('div.row.nowrapr', h('div.course-icon', '🎯'),
-      h('div.grow', h('b', 'My openings'), h('div.small.muted', st.list.length ? na.text : 'Pick the openings you play and keep them sharp')),
-      h('span.btn.primary.small', na.short)));
-  })();
-
-  const coachSees = h('div.card',
-    h('div.card-title', icon('trend', 18), 'What the coach sees'),
-    prof.length
-      ? h('div.col', prof.slice(0, 3).map((w) => h('div.row.between', h('span', w.label), h('span.tag', { class: w.blunders ? 'bad' : 'warn' }, `${w.count}×`))), h('a.btn.small', { href: '#/coach' }, 'Full coaching report'))
-      : emptyState('sparkle', 'Nothing to report yet', 'Analyze a few of your games and the coach will list your recurring mistakes here — then turn them into training.',
-        unreviewed ? h('a.btn.small.primary', { href: `#/analyze?game=${s.games[0].id}` }, 'Analyze your last game') : h('a.btn.small', { href: '#/analyze' }, 'Analyze a game')),
-    prof.length && unreviewed ? h('a.btn.small.primary.mt', { href: `#/analyze?game=${s.games[0].id}` }, 'Analyze your last game') : null);
-
-  view.replaceChildren(h('div.page',
-    h('div.home-greet',
-      h('div.eyebrow', greeting()),
-      h('h1', `Welcome back, ${s.profile.name}`),
-      h('p', subtitle),
-      h('div.row.mt', h('a.btn.primary.big', { href: '#/play' }, icon('play', 18), live ? 'Resume game' : 'Play now'), h('a.btn.big', { href: '#/analyze' }, icon('search', 18), 'Analyze a game'))),
-    programCard(),
-    h('div.stat-strip',
-      statTile('trend', Math.round(s.rating.value), rk.name, { href: '#/profile' }),
-      statTile('zap', s.puzzles.rating, `Puzzle rating${s.puzzles.solved ? ` · ${s.puzzles.solved} solved` : ''}`, { href: '#/train', color: 'var(--warn)' }),
-      statTile('award', wins, played ? `Wins · ${played} game${played === 1 ? '' : 's'}` : 'Games won', { href: '#/games', color: 'var(--good)' }),
-      statTile('flame', plan.streak || 0, 'Day streak', { href: '#/coach', color: 'var(--gold)' })),
-    h('div.home-grid',
-      h('div.home-col', nextStepCard(null, { compact: true }), goal, last ? h('div.card', h('div.row.between', { style: { marginBottom: '12px' } }, h('div.card-title', { style: { margin: 0 } }, icon('list', 18), 'Last game'), h('a.small', { href: '#/games' }, 'All games')), gameRow(last, () => ctx.navigate(`#/analyze?game=${last.id}`))) : null),
-      h('div.home-col', training, repHome, coachSees)),
-    h('div.group-label', 'Explore'),
-    h('div.quick-grid',
-      quick('book', 'Learn', 'Openings, middlegames, endgames', '#/learn', 'var(--info)'),
-      quick('zap', 'Puzzles', `Rating ${s.puzzles.rating}`, '#/train', 'var(--warn)'),
-      quick('users', 'Play a friend', 'Two players, one screen', '#/two-player', 'var(--good)'),
-      quick('chart', 'Progress', 'Accuracy, trends, rating', '#/coach', 'var(--accent)'))));
+  const games = s.games.filter(countsAsGame).length;
+  view.replaceChildren(h('div.page.td-page',
+    h('header.td-head',
+      h('h1', s.profile.name && s.profile.name !== 'Player' ? `${s.profile.name}, let's get to ${goal}` : `Let's get to ${goal}`),
+      h('div.td-goal', h('b', String(level)), h('div.td-bar', h('i', { style: { width: `${pct}%` } })), h('span', String(goal))),
+      !(s.profile.ext && s.profile.ext.rating) ? h('a.td-fix', { href: '#/coach?import=1' }, games ? 'Rating look wrong? Set your real one' : 'Set your rating') : null),
+    hero, list,
+    live ? h('a.btn.block', { href: '#/play' }, icon('play', 16), 'Resume your unfinished game') : null,
+    learned));
 }

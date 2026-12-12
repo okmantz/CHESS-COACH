@@ -18,7 +18,7 @@ import { createRecorder, resultOf } from '../gamelog.js';
 export const lessonDone = (track, id) => !!(store.get().lessons[track][id] || {}).done;
 function mark(track, id, patch) {
   store.update((s) => { const l = s.lessons[track][id] || (s.lessons[track][id] = { n: 0, ok: 0 }); Object.assign(l, patch(l)); l.last = Date.now(); });
-  store.logActivity('lessons');
+  store.logActivity('lessons'); store.tick('lesson');
 }
 
 /**
@@ -229,6 +229,7 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
     if (glog) { const r = resultOf(chess, side); glog.finish(chess.history(), { ...r, outcome: result === 'lose' ? 'loss' : result, reason: reason || r.reason || 'lesson goal reached', accuracy: learnerMoves ? Math.round(accSum / learnerMoves) : undefined }); glog = null; }
     const acc = learnerMoves ? accSum / learnerMoves : 0;
     const clean = result === 'win' && acc >= (isEnd ? 80 : 75) && hintsUsed === 0;
+    store.observe({ skill: isEnd ? 'endgame' : 'positional', level: isEnd ? 1300 : 1400, score: clean ? 1 : result === 'win' ? 0.75 : result === 'draw' ? 0.4 : 0, weight: 0.8 });
     if (result === 'win') { sfx('win'); mark(track, lesson.id, (l) => ({ n: (l.n || 0) + 1, ok: (l.ok || 0) + (clean ? 1 : 0), done: true, best: Math.max(l.best || 0, Math.round(acc)) })); trackPlan({ kind: 'lesson', track, id: lesson.id }); }
     else { sfx('end'); mark(track, lesson.id, (l) => ({ n: (l.n || 0) + 1 })); }
     const msg = result === 'win'

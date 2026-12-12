@@ -66,6 +66,13 @@ Add any opening course to **My repertoire** (from the Openings hub, an opening p
 ## Grandmaster sparring
 Every opponent can be played at full strength, Eased (-150) or Gentle (-300). Eased games do not count toward passing a rung.
 
+## Today, Teacher and the player model
+- Five tabs: **Today** (one plan, one button), **Play**, **Teacher**, **Train** (the full library), **Progress**.
+- `js/brain.js` turns drills, puzzles, lessons and reviewed games into nine skill estimates, a style profile and today's plan.
+- **Import** recent games from Chess.com or Lichess (public data, username only) on the Progress tab.
+- **AI teacher (optional):** add your own Anthropic API key on the Teacher tab. It is stored in its own browser entry, left out of backups and sent only to api.anthropic.com. Anthropic bills usage. Stockfish lines are passed with every message.
+- Fonts: Figtree and Bricolage Grotesque, SIL Open Font License (`assets/fonts/`).
+
 ## Deploy on GitHub Pages (2 minutes)
 
 1. Create a new GitHub repo and push these files to `main`.
@@ -110,7 +117,7 @@ scripts/gen-puzzles.mjs                         engine-verified puzzle generator
 
 ## Honest notes
 
-- The coach is **rules + Stockfish**, not an LLM: its explanations are templates driven by engine evaluations and tactic detectors, and are built from what each move actually does (threats, hanging pieces, development, king safety).
+- By default the coach is **rules + Stockfish**, not an LLM (the optional AI teacher below is the exception): its explanations are templates driven by engine evaluations and tactic detectors, and are built from what each move actually does (threats, hanging pieces, development, king safety).
 - Bot "Elo" per level is approximate (levels 1–6 are weakened shallow searches, 7–9 use Stockfish's limiter). Your rating is relative to these levels, not FIDE/Chess.com.
 - Data lives in your browser's `localStorage` (no cloud sync). Use Profile → Export to back up or move devices.
 - Puzzles are generated from engine self-play and verified for a unique best move; the pool is modest and grows if you run `scripts/gen-puzzles.mjs`.

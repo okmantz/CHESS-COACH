@@ -1,6 +1,7 @@
 import { judgeMove } from '../judge.js';
 import { Chess } from '../../vendor/chess.js';
 import * as store from '../store.js';
+import { skillForTag, focusSkills } from '../brain.js';
 import { h, icon, toast, fmtTime, pageHead } from '../ui.js';
 import { Board } from '../board.js';
 import { legalTargetsFor, checkSquare, uciOf, engineSafe } from '../chessutil.js';
@@ -14,7 +15,7 @@ import { explainPanel, whyNotPanel } from '../explainui.js';
 import { continuePlay } from '../learn/continueplay.js';
 import { eyeTrainer } from '../learn/eye.js';
 import { safeDrill } from '../learn/safecheck.js';
-import { dailyState, markDaily, PUZZLE_GOAL } from '../daily.js';
+import { markDaily } from '../daily.js';
 import { nextAction, repertoireStatus } from '../myrep.js';
 
 const THEMES = [
@@ -38,7 +39,7 @@ export default async function trainPage(view, ctx) {
   let teardown = () => {};
   const root = h('div.page');
   view.replaceChildren(root);
-  const hub = () => { teardown(); teardown = () => {}; document.body.classList.remove('in-learn'); root.replaceChildren(hubView(ctx)); };
+  const hub = () => { teardown(); teardown = () => {}; document.body.classList.remove('in-learn'); root.replaceChildren(hubView()); };
   if (mode === 'hub') hub();
   else if (mode === 'puzzles') teardown = puzzleRunner(root, ctx, { theme: ctx.query.theme || null, count: +ctx.query.n || 0 }, ctx.query.from === 'prep' ? () => ctx.navigate('#/prep/middlegame') : hub);
   else if (mode === 'rush') teardown = rushRunner(root, ctx, hub);
@@ -49,53 +50,38 @@ export default async function trainPage(view, ctx) {
   return () => teardown();
 }
 
-function hubView(ctx) {
+function hubView() {
   const s = store.get();
-  const due = s.mistakes.filter((m) => (m.due || 0) <= Date.now());
-  const counts = {}; for (const p of withId) for (const t of p.t) counts[t] = (counts[t] || 0) + 1;
-  const stat = (t) => { const x = s.puzzles.themes[t]; return x && x.attempts ? Math.round((100 * x.solved) / x.attempts) + '%' : '—'; };
-  const day = dailyState();
-  const steps = [
-    { done: day.eye, title: 'Safe or blunder?', sub: '10 quick checks. The habit that saves the most games.', href: '#/train/safe' },
-    { done: day.puzzle >= PUZZLE_GOAL, title: `Solve ${PUZZLE_GOAL} puzzles`, sub: `${Math.min(day.puzzle, PUZZLE_GOAL)} of ${PUZZLE_GOAL} done. The coach explains each one.`, href: `#/train/puzzles?n=${PUZZLE_GOAL}` },
-    due.length
-      ? { done: day.mistake, title: 'Fix one of your own mistakes', sub: `${due.length} from your games ${due.length === 1 ? 'is' : 'are'} due.`, href: '#/train/mistakes' }
-      : { done: day.mistake, title: 'Play and review a game', sub: 'Your mistakes turn into training positions here.', href: '#/coach-play' },
-  ];
-  const nextAt = steps.findIndex((x) => !x.done);
-  const card = (href, ic, title, sub) => h('a.card.click', { href }, h('div.row.nowrapr', h('div.course-icon', ic), h('div.grow', h('b', title), h('div.small.muted', sub)), icon('right', 16)));
-  return h('div',
-    pageHead('Train', { eyebrow: 'Practice', sub: 'Three steps, about 15 minutes.' }),
-    h('div.card.mb.today',
-      h('div.row.between', h('b', "Today's session"), h('span.tag', { class: nextAt < 0 ? 'good' : 'accent' }, nextAt < 0 ? 'Complete' : `Step ${nextAt + 1} of 3`)),
-      h('div.today-list', steps.map((x, i) => h('a.today-step', { href: x.href, class: x.done ? 'done' : i === nextAt ? 'next' : '' },
-        h('span.today-num', x.done ? icon('check', 16) : String(i + 1)),
-        h('div.grow', h('b', x.title), h('div.small.muted', x.sub)),
-        i === nextAt ? h('span.btn.primary.small', 'Start') : icon('right', 16))))),
-    repCard(),
-    h('h3', 'Practise one skill'),
-    h('div.grid.g2.mb',
-      card('#/train/safe', icon('check', 22), 'Safe or blunder?', s.safeBest ? `Stop hanging pieces · best ${s.safeBest}/10` : 'Stop hanging pieces'),
-      card('#/train/eye', icon('eye', 22), 'Eye trainer (CCTA)', 'Learn to see checks, captures and threats'),
-      card('#/train/puzzles', icon('sparkle', 22), 'Adaptive puzzles', 'Difficulty follows your results'),
-      card('#/train/mistakes', icon('target', 22), 'Your own mistakes', s.mistakes.length ? `${due.length} due · ${s.mistakes.length} saved` : 'Analyze a game to fill this'),
-      card('#/train/rush', icon('zap', 22), 'Puzzle Rush', `3 minutes, 3 strikes · best ${s.puzzles.rush.best}`),
-      card('#/learn/masters', icon('award', 22), 'Play like a grandmaster', 'Their rules, their setups, their best games'),
-      card('#/learn/openings', icon('book', 22), 'Openings', 'Main line first, then the branches'),
-      card('#/learn/endgames', icon('flag', 22), 'Endgames', 'Mating patterns, pawn and rook endings'),
-      card('#/learn/endgames/shuffle', icon('repeat', 22), 'Endgame shuffle', 'Every endgame, in random order')),
-    h('details.card.mb', h('summary', h('b', 'Pick a tactic to practise')),
-      h('div.grid.g3.mt', THEMES.map(([id, name, sub]) => h('a.card.click', { href: `#/train/puzzles?theme=${id}` }, h('div.row.between', h('b', name), h('span.tag', stat(id))), h('div.small.muted', sub), h('div.xs.faint.mt', `${counts[id] || 0} puzzles`))))),
-    h('details.card', h('summary', h('b', 'My puzzle stats')),
-      h('div.grid.g4.mt', statBox(s.puzzles.rating, 'Puzzle rating'), statBox(s.puzzles.solved, 'Solved'), statBox(s.puzzles.attempts ? Math.round((100 * s.puzzles.solved) / s.puzzles.attempts) + '%' : '—', 'Success rate'), statBox(s.puzzles.bestStreak, 'Best streak'))));
-}
-
-/** The repertoire card: what is due, in one tap. */
-function repCard() {
+  const due = s.mistakes.filter((m) => (m.due || 0) <= Date.now()).length;
+  const acc = (t) => { const x = s.puzzles.themes[t]; return x && x.attempts ? ` ${Math.round((100 * x.solved) / x.attempts)}%` : ''; };
   const na = nextAction(), st = repertoireStatus();
-  return h('a.card.click.mb.rep-banner', { href: na.href }, h('div.row.nowrapr', h('div.course-icon', '🎯'),
-    h('div.grow', h('b', 'Drill my openings'), h('div.small.muted', st.list.length ? na.text : 'Pick the openings you play, then keep their variations sharp')),
-    h('span.btn.primary.small', na.short)));
+  const focus = focusSkills(s)[0];
+  const row = (href, ic, title, sub) => h('a.tr-row', { href }, h('span.tr-ic', icon(ic, 20)), h('span.grow', h('b', title), h('small', sub)), icon('right', 16));
+  const group = (title, ...rows) => h('section.tr-group', h('h3', title), h('div', ...rows));
+  return h('div.tr-page',
+    h('h1', 'Train'),
+    h('p.muted', 'Not sure what to do? Use Today. This is for when you want something specific.'),
+    h('a.tr-pick', { href: `#/program/drill/${focus.id}` }, h('span.grow', h('b', `Your weak spot: ${focus.name.toLowerCase()}`), h('small', focus.habit)), h('span.btn.primary.small', 'Train')),
+    group('Tactics',
+      row('#/train/puzzles', 'zap', 'Puzzles', `Adapts to you. Rating ${s.puzzles.rating}`),
+      row('#/train/safe', 'shield', 'Safe or blunder?', 'Stop giving pieces away'),
+      row('#/train/eye', 'eye', 'Checks, captures, threats', 'Train what you look for'),
+      row('#/train/mistakes', 'repeat', 'Your own mistakes', s.mistakes.length ? `${due} due` : 'Fills up from your games'),
+      row('#/train/rush', 'flame', 'Puzzle rush', `Best ${s.puzzles.rush.best}`),
+      h('details.tr-themes', h('summary', 'Choose a tactic'), h('div', THEMES.map(([id, name]) => h('a', { href: `#/train/puzzles?theme=${id}` }, `${name}${acc(id)}`))))),
+    group('Openings',
+      row(na.href, 'book', 'My repertoire', st.list.length ? na.text : 'Choose the openings you play'),
+      row('#/learn/openings', 'book', 'Opening lessons', 'Main line first, then branches')),
+    group('Middlegame and endgame',
+      row('#/learn/middlegames', 'target', 'Middlegame plans', 'What to do after the opening'),
+      row('#/learn/endgames', 'award', 'Endgames', 'Mates, pawn and rook endings'),
+      row('#/learn/strategy', 'bulb', 'Strategy', 'Outposts, structure, prophylaxis')),
+    group('Master level',
+      row('#/learn/masters', 'award', 'Play like a grandmaster', 'Their rules and best games'),
+      row('#/prep', 'trophy', 'Tournament prep', 'Get ready for an event'),
+      row('#/program', 'trend', 'Level test and road plan', 'Measure every skill')),
+    group('New to chess',
+      row('#/learn/basics', 'graduation', 'Start from zero', 'How pieces move and how to win')));
 }
 
 /* shared puzzle board UI ------------------------------------------------ */
@@ -339,7 +325,7 @@ function mistakeRunner(root, ctx, cfg, back) {
   root.replaceChildren(h('div.row.between.learn-top', h('button.back', { onclick: back }, icon('left', 16), 'Train'), h('span.tag.accent', cfg.tag && TAGS[cfg.tag] ? TAGS[cfg.tag].label : 'All mistakes')),
     h('div.game-layout.learn-layout', h('div.board-col', h('div.board-box', ui.board.el)), h('div.side-col', h('div.card', title, h('div.small.muted', { id: 'mm' }), h('div', { style: { height: '10px' } }), status, info), after, h('div.learn-actions', h('div.row.pg-actions', btnHint, btnSol, btnPlay, btnNext)))));
 
-  const grade = (ok) => store.update((s) => { const m = s.mistakes.find((x) => x.id === current.id); if (!m) return; m.seen++; if (ok) { m.solved++; m.box = Math.min(5, m.box + 1); } else m.box = 0; m.due = Date.now() + (ok ? BOXES[m.box] * 86400000 : 10 * 60000); });
+  const grade = (ok) => { store.tick('mistake'); store.observe({ skill: skillForTag(current.tag, current.phase), level: 800 + 12 * Math.min(60, current.loss || 20), score: ok ? 1 : 0, weight: 0.7 }); store.update((s) => { const m = s.mistakes.find((x) => x.id === current.id); if (!m) return; m.seen++; if (ok) { m.solved++; m.box = Math.min(5, m.box + 1); } else m.box = 0; m.due = Date.now() + (ok ? BOXES[m.box] * 86400000 : 10 * 60000); }); };
   const explain = () => {
     const meta = TAGS[current.tag];
     info.replaceChildren(h('div.say', h('b', `In your game you played ${current.san}`), h('div.small.muted', `${current.cls} · cost about ${current.loss}% win probability.`), h('div.mt', 'Better was ', h('b', current.bestSan))),

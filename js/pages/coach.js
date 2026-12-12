@@ -1,81 +1,127 @@
+// Progress: what the coach knows about you, and where that knowledge comes from.
 import * as store from '../store.js';
-import { h, icon, modal, fmtDate, pageHead } from '../ui.js';
-import { TAGS, THEME_LABELS } from '../coach.js';
-import { accuracyToRating } from '../analysis.js';
-import { ensureTodayPlan, currentProfile } from '../plan.js';
-import { runTask, statBox, emptyState } from '../components.js';
-import { rankOf } from '../rating.js';
-import { nextStepCard } from '../guideui.js';
-import { programCard } from '../program/card.js';
+import { h, icon, modal, toast } from '../ui.js';
+import { TAGS } from '../coach.js';
+import { SKILLS } from '../program/model.js';
+import { importGames, studyGames, unstudied } from '../importer.js';
+import { styleProfile, playerLevel, nextGoal, focusSkills } from '../brain.js';
 
 const NS = 'http://www.w3.org/2000/svg';
-function lineChart(points, { color = 'var(--accent)', height = 120, yFmt = (v) => Math.round(v), min, max } = {}) {
-  const W = 600, H = height, pad = 6;
-  const svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'chart'); svg.setAttribute('preserveAspectRatio', 'none'); svg.style.height = height + 'px';
-  if (points.length < 2) return h('div.small.muted.center', { style: { padding: '24px 0' } }, 'Play or analyze a few more games to see a trend.');
-  const lo = min != null ? min : Math.min(...points) - 10, hi = max != null ? max : Math.max(...points) + 10;
+function lineChart(points) {
+  if (points.length < 2) return h('p.muted', 'Play two rated games to see the trend.');
+  const W = 600, H = 120, pad = 6, lo = Math.min(...points) - 20, hi = Math.max(...points) + 20;
   const x = (i) => pad + (i / (points.length - 1)) * (W - 2 * pad), y = (v) => H - pad - ((v - lo) / Math.max(1, hi - lo)) * (H - 2 * pad);
-  const mk = (t, a) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
-  svg.append(mk('path', { d: points.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' '), fill: 'none', stroke: color === 'var(--accent)' ? getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#7c9cff' : color, 'stroke-width': 2.5, 'vector-effect': 'non-scaling-stroke', 'stroke-linejoin': 'round' }));
-  const wrap = h('div', svg, h('div.row.between.xs.faint', h('span', yFmt(points[0])), h('span', `latest ${yFmt(points[points.length - 1])}`)));
-  return wrap;
+  const svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('class', 'pr-chart');
+  path.setAttribute('d', points.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' '));
+  path.setAttribute('vector-effect', 'non-scaling-stroke');
+  svg.append(path);
+  return h('div', svg, h('div.row.between.xs.muted', h('span', String(Math.round(points[0]))), h('span', `Now ${Math.round(points[points.length - 1])}`)));
 }
 
-export default async function coachPage(view, ctx) {
-  const s = store.get();
-  const plan = ensureTodayPlan();
-  const prof = currentProfile();
-  const analyzed = s.games.filter((g) => g.review && g.color && g.color !== 'none').slice().reverse();
-  const accOf = (g) => g.review.summary[g.color].acc;
-  const recent = analyzed.slice(-10);
-  const avgAcc = recent.length ? recent.reduce((a, g) => a + accOf(g), 0) / recent.length : null;
-  const estRating = avgAcc != null ? accuracyToRating(avgAcc, 20) : null;
-  const rk = rankOf(s.rating.value);
+export default async function progressPage(view, ctx) {
+  let alive = true, working = false;
+  const root = h('div.page.pr-page');
+  view.replaceChildren(root);
+  const status = h('div.pr-status', { 'aria-live': 'polite' });
+  const bar = h('div.pr-bar', h('i'));
 
-  // accuracy per phase over analysed games
-  const phase = { opening: [0, 0], middlegame: [0, 0], endgame: [0, 0] };
-  for (const g of analyzed) for (const p of Object.keys(phase)) { const x = g.review.summary[g.color].phase[p]; if (x && x.n) { phase[p][0] += x.acc * x.n; phase[p][1] += x.n; } }
-  const phaseVals = Object.entries(phase).map(([k, [a, n]]) => [k, n ? a / n : null, n]);
-  const worst = phaseVals.filter((p) => p[1] != null).sort((a, b) => a[1] - b[1])[0];
+  async function study() {
+    const list = unstudied(8);
+    if (!list.length || working) return;
+    working = true;
+    bar.classList.add('on');
+    status.textContent = `Studying game 1 of ${list.length}. Keep this screen open.`;
+    try {
+      const n = await studyGames(ctx, list, { shouldStop: () => !alive, onProgress: (p, i, total) => { bar.firstChild.style.width = `${Math.round(p * 100)}%`; status.textContent = `Studying game ${Math.min(i, total)} of ${total}. Keep this screen open.`; } });
+      if (!alive) return;
+      toast(`Studied ${n} game${n === 1 ? '' : 's'}`, 'good');
+      working = false; draw();
+      status.textContent = unstudied(1).length && n === 0 ? 'Those games could not be studied. Try the Analyze tab.' : '';
+    } catch (e) { working = false; status.textContent = `Could not study: ${e.message || e}`; }
+  }
 
-  // tactical profile from puzzles
-  const th = Object.entries(s.puzzles.themes).filter(([, v]) => v.attempts >= 2).map(([k, v]) => [k, v.solved / v.attempts, v.attempts]).sort((a, b) => b[1] - a[1]);
-  const strengths = th.filter((t) => t[1] >= 0.7).slice(0, 3), weak = th.filter((t) => t[1] < 0.6).slice(-3).reverse();
+  function importCard() {
+    const ext = store.get().profile.ext || {};
+    let site = ext.site || 'chesscom';
+    const user = h('input', { type: 'text', value: ext.user || '', placeholder: 'Username', autocapitalize: 'off', autocomplete: 'off', spellcheck: false, 'aria-label': 'Username' });
+    const sites = h('div.seg-pills');
+    const drawSites = () => sites.replaceChildren(...[['chesscom', 'Chess.com'], ['lichess', 'Lichess']].map(([id, label]) => h('button', { type: 'button', class: id === site ? 'active' : '', onclick: () => { site = id; drawSites(); } }, label)));
+    drawSites();
+    const go = h('button.btn.primary', { type: 'submit' }, 'Import and study');
+    const waiting = unstudied(8).length;
+    return h('section.pr-block',
+      h('h3', 'Your games'),
+      h('p.muted', 'The coach learns from your real games. Import your latest ten, then it reviews up to eight at a time.'),
+      sites,
+      h('form.pr-form', { onsubmit: async (e) => {
+        e.preventDefault();
+        if (working) return;
+        go.disabled = true; status.textContent = 'Fetching your games…';
+        try {
+          const r = await importGames(site, user.value, 10);
+          if (!alive) return;
+          status.textContent = r.added ? `Added ${r.added} game${r.added === 1 ? '' : 's'}.` : 'No new games since last time.';
+          go.disabled = false;
+          await study();
+        } catch (err) { go.disabled = false; status.textContent = err instanceof TypeError ? 'Could not reach the site. Check your connection, or paste a PGN on the Analyze tab.' : String(err.message || err); }
+      } }, user, go),
+      waiting && !working ? h('button.btn.block', { type: 'button', onclick: study }, `Study ${waiting} waiting game${waiting === 1 ? '' : 's'}`) : null,
+      bar, status);
+  }
 
-  // activity
-  const days = []; for (let i = 27; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; const a = s.activity[k]; days.push([k, a ? Object.values(a).reduce((x, y) => x + y, 0) : 0]); }
+  function setRating() {
+    const s = store.get();
+    const box = h('input', { type: 'number', inputmode: 'numeric', min: 100, max: 3000, value: (s.profile.ext && s.profile.ext.rating) || '', placeholder: '1300', 'aria-label': 'Your rating' });
+    const m = modal(h('form.col', { onsubmit: (e) => {
+      e.preventDefault();
+      const v = Math.round(+box.value);
+      if (!(v >= 100 && v <= 3000)) return toast('Enter a number between 100 and 3000', 'bad');
+      store.setOwnRating(v);
+      store.flush(); m.close(); draw();
+    } }, h('p.muted', 'Your rating from Chess.com, Lichess or over the board. It sets your training level.'), box, h('button.btn.primary', { type: 'submit' }, 'Save')), { title: 'Your rating' });
+  }
 
-  const bar = (label, v, sub, color) => h('div.bar-row', h('span', label), h('div.bar', h('i', { style: { width: Math.max(2, v) + '%', background: color || 'var(--accent)' } })), h('span.small.muted', sub));
-  const showWeak = (w) => {
-    const meta = TAGS[w.tag];
-    const items = s.mistakes.filter((m) => m.tag === w.tag).slice(-5).reverse();
-    const m = modal(h('div.col',
-      meta ? h('div', h('h4', 'What to consider'), h('ul', meta.consider.map((c) => h('li', c)))) : null,
-      items.length ? h('div', h('h4', 'Recent examples'), ...items.map((it) => h('a.card.flat.small', { href: `#/analyze?game=${it.gameId}`, onclick: () => m.close(), style: { display: 'block', margin: '6px 0' } }, `Move ${it.moveNo}: you played ${it.san}; better was ${it.bestSan}`))) : null,
-      h('div.row', h('a.btn.primary', { href: `#/train/mistakes?tag=${w.tag}`, onclick: () => m.close() }, 'Replay these mistakes'), ...(meta ? meta.tasks.slice(0, 2).map((t) => h('button.btn', { onclick: () => { m.close(); runTask(t); } }, t.label || 'Practice')) : []))), { title: w.label });
-  };
+  function draw() {
+    const s = store.get();
+    const level = playerLevel(s), goal = nextGoal(level);
+    const style = styleProfile(s.games);
+    const skills = (s.program && s.program.skills) || {};
+    const order = focusSkills(s);
+    const measured = SKILLS.filter((k) => skills[k.id] && skills[k.id].n);
+    const tags = {};
+    for (const m of s.mistakes) { const t = tags[m.tag] || (tags[m.tag] = { tag: m.tag, count: 0, last: m }); t.count++; }
+    const top = Object.values(tags).sort((a, b) => b.count - a.count).slice(0, 5);
+    const skillRow = (f) => {
+      const k = skills[f.id];
+      const v = k && k.n ? Math.max(100, k.mu - 100) : null;
+      return h('a.pr-skill', { href: `#/program/drill/${f.id}` }, h('span', f.name), h('span.pr-meter', h('i', { style: { width: v ? `${Math.min(100, (v / Math.max(goal + 400, 1600)) * 100)}%` : '0%' } })), h('b', v ? String(Math.round(v / 10) * 10) : '—'));
+    };
+    const phaseLine = Object.entries(style.phases).filter(([, p]) => p.acc != null).map(([k, p]) => h('div', h('b', `${p.acc}%`), h('small', k)));
 
-  view.replaceChildren(h('div.page',
-    pageHead('Coach', { eyebrow: 'Your progress', sub: 'Rating, strengths and the habits your coach wants you to fix next.', actions: h('button.btn.small', { onclick: () => { ensureTodayPlan(true); ctx.navigate('#/coach'); location.reload(); } }, icon('repeat', 14), 'Refresh plan') }),
-    programCard(),
-    nextStepCard(),
-    h('div.card.mb.grid.g4', statBox(Math.round(s.rating.value), 'Rating', rk.name), statBox(estRating || '—', 'Performance estimate', avgAcc != null ? `from ${recent.length} analyzed games` : 'analyze games to unlock'), statBox(avgAcc != null ? avgAcc.toFixed(0) + '%' : '—', 'Avg accuracy'), statBox(s.puzzles.rating, 'Puzzle rating')),
-    h('div.grid.g2.mb',
-      h('div.card', h('div.card-title', icon('target', 18), "Your plan for today"),
-        h('div.col', plan.items.map((it) => h('button.task', { class: it.done ? 'done' : '', onclick: () => runTask(it), style: { textAlign: 'left', width: '100%' } }, h('div.tick', icon('check', 14)), h('div.grow', h('b', it.label), h('div.xs.muted', it.why), it.n > 1 ? h('div.xs.faint', `${Math.min(it.progress || 0, it.n)}/${it.n}`) : null), icon('right', 16)))),
-        plan.streak ? h('div.small.muted.mt', `🔥 ${plan.streak}-day streak`) : null),
-      h('div.card', h('div.card-title', icon('search', 18), 'Recurring mistakes'),
-        prof.length ? h('div.col', prof.slice(0, 6).map((w) => h('button.line-row', { onclick: () => showWeak(w) }, h('div.grow', h('b', w.label), h('div.xs.muted', `${w.count} in ${analyzed.length} game${analyzed.length === 1 ? '' : 's'}${w.blunders ? ` · ${w.blunders} blunder${w.blunders > 1 ? 's' : ''}` : ''}`)), icon('right', 16))))
-          : emptyState('search', 'Nothing yet', 'Analyze a game you played. The coach tags each mistake (hung piece, missed fork, king safety…) and tracks what keeps coming back.', h('a.btn.primary', { href: '#/analyze' }, 'Analyze a game')))),
-    h('div.grid.g2.mb',
-      h('div.card', h('div.card-title', icon('chart', 18), 'Accuracy by phase'), worst ? h('div', ...phaseVals.map(([k, v, n]) => bar(k[0].toUpperCase() + k.slice(1), v || 0, v == null ? '—' : Math.round(v) + '%', v != null && v < 70 ? 'var(--warn)' : 'var(--good)')), h('p.small.muted.mt', `Your ${worst[0]} is the weakest phase (${Math.round(worst[1])}% across ${worst[2]} moves).`)) : h('p.muted', 'Appears after your first analyzed game.')),
-      h('div.card', h('div.card-title', icon('zap', 18), 'Tactical profile'),
-        th.length ? h('div', ...th.slice(0, 8).map(([k, r, n]) => bar(THEME_LABELS[k] || k, r * 100, `${Math.round(r * 100)}%`, r >= 0.7 ? 'var(--good)' : r >= 0.5 ? 'var(--warn)' : 'var(--bad)')),
-          strengths.length ? h('p.small.muted.mt', `Strong: ${strengths.map((t) => THEME_LABELS[t[0]] || t[0]).join(', ')}.`) : null, weak.length ? h('p.small.muted', `Needs work: ${weak.map((t) => THEME_LABELS[t[0]] || t[0]).join(', ')}.`) : null)
-          : h('p.muted', 'Solve a few puzzles to map your tactical strengths and weaknesses.'))),
-    h('div.grid.g2.mb',
-      h('div.card', h('div.card-title', icon('trend', 18), 'Rating over time'), lineChart([600, ...s.rating.history.map((x) => x.r)].slice(-60))),
-      h('div.card', h('div.card-title', icon('trend', 18), 'Accuracy per game'), lineChart(analyzed.slice(-20).map(accOf), { min: 0, max: 100, yFmt: (v) => Math.round(v) + '%', color: '#5fc88f' }))),
-    h('div.card', h('div.card-title', icon('clock', 18), 'Activity · last 4 weeks'), h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(14, 1fr)', gap: '4px' } }, days.map(([d, n]) => h('div', { title: `${d}: ${n}`, style: { aspectRatio: '1', borderRadius: '5px', background: n ? 'var(--accent)' : 'var(--surface-3)', opacity: n ? Math.min(1, 0.35 + n / 10) : 1 } }))))));
+    root.replaceChildren(...[
+      h('header.pr-head', h('h1', 'Progress'), h('button.btn.small', { onclick: setRating }, `Playing at ${level}. Edit`)),
+      ctx.query.import || !s.games.some((g) => g.review) ? importCard() : null,
+      h('section.pr-block',
+        h('h3', 'Skills'),
+        h('p.muted', measured.length ? 'Weakest first. Tap one to train it. Estimates sharpen as you play and drill.' : 'Nothing measured yet. Play, drill or import games, or take the level test.'),
+        h('div', order.map(skillRow)),
+        h('a.btn.block', { href: '#/program' }, icon('target', 16), 'Level test and road plan')),
+      style.games ? h('section.pr-block',
+        h('h3', 'How you play'),
+        h('p.muted', `From ${style.games} reviewed game${style.games === 1 ? '' : 's'}.`),
+        phaseLine.length ? h('div.pr-phases', phaseLine) : null,
+        style.traits.length ? h('ul.pr-traits', style.traits.map((t) => h('li', t))) : h('p', 'A few more games and your habits will show.'),
+        style.structures.length ? h('div', h('h4', 'Positions you keep reaching'), style.structures.slice(0, 4).map((x) => h('a.pr-row', { href: '#/teacher?from=patterns' }, h('span.grow', h('b', x.name), h('small', `${x.games} game${x.games === 1 ? '' : 's'}, ${Math.round(x.errRate * 100)}% of moves are mistakes`)), h('span.pr-tag', { class: x.lift >= 1.25 ? 'bad' : '' }, x.lift >= 1.25 ? 'Weak spot' : 'Fine')))) : null,
+        style.openings.length ? h('div', h('h4', 'Your openings'), style.openings.slice(0, 4).map((o) => h('div.pr-row', h('span.grow', h('b', o.name), h('small', `${o.color === 'w' ? 'White' : 'Black'}, ${o.games} game${o.games === 1 ? '' : 's'}`)), h('span.pr-tag', { class: o.score != null && o.score < 0.4 ? 'bad' : '' }, o.score == null ? '—' : `${Math.round(o.score * 100)}%`)))) : null) : null,
+      top.length ? h('section.pr-block',
+        h('h3', 'Mistakes that repeat'),
+        top.map((w) => h('a.pr-row', { href: `#/train/mistakes?tag=${w.tag}` }, h('span.grow', h('b', (TAGS[w.tag] || {}).label || w.tag), h('small', (TAGS[w.tag] && TAGS[w.tag].consider[0]) || `Last: ${w.last.san}, better was ${w.last.bestSan}`)), h('span.pr-tag', `${w.count}×`)))) : null,
+      h('section.pr-block', h('h3', 'Rating in this app'), lineChart(s.rating.history.map((x) => x.r).slice(-60))),
+      !(ctx.query.import || !s.games.some((g) => g.review)) ? importCard() : null,
+    ].filter(Boolean));
+  }
+  draw();
+  if (ctx.query.study) study();
+  return () => { alive = false; };
 }

@@ -107,6 +107,7 @@ export function safeDrill(root, ctx, back) {
     bSafe.disabled = bBad.disabled = true;
     const ok = a === round.want;
     if (ok) right++;
+    store.observe({ skill: 'safety', level: round.want === 'safe' ? 1000 : 1200, score: ok ? 1 : 0, guess: 0.45, weight: 0.6 });
     sfx(ok ? 'good' : 'bad');
     score.textContent = `${n}/${ROUNDS} · ${right} right`;
     status.className = 'pz-status ' + (ok ? 'good' : 'bad');

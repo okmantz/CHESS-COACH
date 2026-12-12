@@ -33,7 +33,8 @@ export function courseProgress(course) {
 }
 function record(courseId, li, clean) {
   store.update((s) => { const c = s.lessons.openings[courseId] || (s.lessons.openings[courseId] = { lines: {} }); const l = c.lines[li] || (c.lines[li] = { n: 0, ok: 0 }); l.n++; if (clean) l.ok++; l.last = Date.now(); });
-  store.logActivity('lessons');
+  store.logActivity('lessons'); store.tick('lesson');
+  store.observe({ skill: 'openings', level: 1200, score: clean ? 1 : 0.3, weight: 0.4 });
   trackPlan({ kind: 'lesson', track: 'openings', id: courseId });
 }
 

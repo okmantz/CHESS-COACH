@@ -1,6 +1,7 @@
 // Persistent "memory": profile, settings, rating, games, mistakes, puzzle stats, lesson progress.
 // Everything lives in the browser's localStorage (no server). Export/Import JSON makes it portable.
 import { START_RATING, updatePuzzleRating } from './rating.js';
+import { applyEvidence, evidenceFromReview, skillForThemes } from './brain.js';
 
 const KEY = 'chesscoach.v1';
 const listeners = new Set();
@@ -37,6 +38,7 @@ export function defaults() {
     daily: null,
     program: null,
     myrep: { courses: {}, lines: {} },
+    brain: { day: null, learned: {} },
   };
 }
 
@@ -117,6 +119,48 @@ export function importJson(text, { replace = true } = {}) {
 }
 export function resetAll() { update((s) => { const d = defaults(); Object.keys(s).forEach((k) => delete s[k]); Object.assign(s, d); }); flush(); }
 
+/* ---------- the player model: every mode reports here ---------- */
+function ensureProgram(s) {
+  if (s.program && s.program.skills) return s.program;
+  s.program = { created: Date.now(), minutes: 30, skills: {}, seen: {}, queue: [], habits: {}, history: [], assessment: null, session: null, sessionsDone: 0, assessed: null, ...(s.program || {}) };
+  s.program.skills = s.program.skills || {};
+  return s.program;
+}
+const priorOf = (s) => ((s.profile.ext && s.profile.ext.rating) || (s.rating.games >= 3 ? s.rating.value : 900)) + 100;
+function learnInto(s, evidence) {
+  if (!evidence.length) return;
+  const p = ensureProgram(s);
+  p.skills = applyEvidence(p.skills, evidence, priorOf(s));
+}
+/** Count something done today (drives the ticks on the Today page). */
+function tickInto(s, kind, n = 1) {
+  const d = today();
+  s.brain = s.brain || { day: null, learned: {} };
+  if (!s.brain.day || s.brain.day.date !== d) s.brain.day = { date: d, counts: {} };
+  s.brain.day.counts[kind] = (s.brain.day.counts[kind] || 0) + n;
+}
+export function tick(kind, n = 1) { update((s) => tickInto(s, kind, n)); }
+/** The rating you tell us about: it sets training difficulty until the app has its own evidence. */
+export function setOwnRating(v, extra = {}) {
+  update((s) => {
+    s.profile.ext = { ...(s.profile.ext || {}), ...extra, rating: v };
+    if (!s.rating.games) { s.rating.value = v; s.rating.peak = v; }
+    if (!s.puzzles.attempts) s.puzzles.rating = v;
+  });
+}
+/** Evidence from a drill: [{skill, level, score, weight}] */
+export function observe(evidence) { update((s) => learnInto(s, [].concat(evidence))); }
+/** A reviewed game teaches the model once. */
+function learnGame(s, g) {
+  if (!g || !g.review || (g.color !== 'w' && g.color !== 'b')) return;
+  s.brain = s.brain || { day: null, learned: {} };
+  if (s.brain.learned[g.id]) return;
+  const ev = evidenceFromReview(g.review, g.color);
+  if (!ev.length) return;
+  s.brain.learned[g.id] = 1;
+  learnInto(s, ev);
+}
+
 /* ---------- helpers used across pages ---------- */
 
 /**
@@ -130,6 +174,7 @@ export function saveGame(g, { flush: doFlush = true } = {}) {
     const i = s.games.findIndex((x) => x.id === g.id);
     if (i >= 0) s.games[i] = { ...s.games[i], ...g }; else s.games.unshift(g);
     if (s.games.length > 300) s.games.length = 300;
+    learnGame(s, s.games.find((x) => x.id === g.id));
   });
   if (doFlush) flush();
   return g.id;
@@ -157,6 +202,7 @@ export function recordPuzzle(theme, solved, puzzleId, puzzleRating) {
     const again = !!(puzzleId && p.seen[puzzleId] && p.seen[puzzleId].ok);
     p.rating = updatePuzzleRating(p.rating, p.attempts - 1, puzzleRating, !!solved, { again });
     if (puzzleId) p.seen[puzzleId] = { ok: solved ? 1 : 0, t: Date.now() };
+    if (!again) learnInto(s, [{ skill: skillForThemes(themes), level: puzzleRating || 1000, score: solved ? 1 : 0, weight: 0.6 }]);
   });
   logActivity('puzzles');
 }

@@ -281,6 +281,7 @@ export function repertoireDrill(root, ctx, opts = {}) {
     const { keys } = keysOf(course);
     if (!retrying) {
       for (const li of lines) { recordAttempt(course.id, keys[li], outcome); recordCourse(course.id, li, clean); }
+      if (outcome !== 'study') { store.observe({ skill: 'openings', level: 1300, score: clean ? 1 : 0, weight: 0.5 }); store.tick('lesson'); }
       store.logActivity('lessons');
       trackPlan({ kind: 'rep' });
       results.push({ course, li: item.li, outcome, name: mode === 'surprise' ? course.lines[leafLines[0]].name : course.lines[item.li].name });

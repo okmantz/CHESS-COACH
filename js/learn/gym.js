@@ -281,6 +281,7 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
     sfx(ok ? 'good' : 'bad');
     const score = ok ? 3 : 1;
     store.update((s) => { const g = s.gym || (s.gym = { rounds: 0, points: 0, best: 0, by: {} }); g.rounds++; g.points += score; g.best = Math.max(g.best || 0, score); g.last = Date.now(); g.by = g.by || {}; const d = g.by[drill] || (g.by[drill] = { done: 0, right: 0 }); d.done++; if (ok) d.right++; });
+    store.observe({ skill: 'openings', level: 1200, score: ok ? 1 : 0, weight: 0.4 });
     if (onRound && pos.courseId) { try { onRound({ courseId: pos.courseId, score }); } catch (e) { console.warn(e); } }
     show(h('div.gym-fb', { class: ok ? 'ok' : 'no' }, h('b', ok ? `✓ ${streak > 1 ? `${streak} in a row. ` : ''}` : '✗ '), text), extra, ideasBlock());
     tag.textContent = goal && onContinue ? `${Math.min(played, goal)}/${goal}` : `${played} done`;

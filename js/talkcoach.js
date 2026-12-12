@@ -160,7 +160,7 @@ export function createTalk(o) {
       const replySan = reply ? san(fenA, reply) : null;
       if (pushback && prev && prev.tone !== 'agree') nodes.push(p(h('b', `I looked much deeper (depth ${played.depth || DEEP.depth}) and I still disagree. `)));
       nodes.push(p(replySan ? link(`After ${sanX}, their best answer is ${replySan}${(() => { const t = theirText(fenA, reply); return t ? ` — ${t.charAt(0).toLowerCase()}${t.slice(1)}` : ''; })()}`) : `${sanX} lets them improve their position.`,
-        ` That leaves ${evalWords(played.white, me)}, instead of ${evalWords(best.white, me)} with my move.`));
+        ` Then ${evalWords(played.white, me)}. With my move, ${evalWords(best.white, me)}.`));
       nodes.push(p(h('b', `My move: ${bestSan}. `), link(moveText(fen, bestUci, 2) || 'It keeps every advantage you have.')));
       if (played.pv && played.pv.length > 2) nodes.push(h('p.xs.muted', `The line that convinces me: ${pvToSan(fen, played.pv, 6)}`));
     }
@@ -364,6 +364,7 @@ export function createTalk(o) {
     if (previewing) endPreview();
     const t = parseTalk(text, fen);
     say([h('p.talk-you', text)], 'talk-me');
+    if (o.onText && o.onText(text)) return undefined;   // the AI teacher answers free text when one is connected
     if (t.type === 'safety') return safety();
     if (t.type === 'last') return o.reviewLast ? o.reviewLast() : help();
     if (t.type === 'move') return discussMove(t.move.uci, { pushback: t.pushback || !!(lastTalk && lastTalk.uci === t.move.uci && lastTalk.tone !== 'agree') });

@@ -32,6 +32,8 @@ import { describePlayed, whyMove, COL } from '../visual.js';
 import { whyCard, legend as visLegend } from '../whyui.js';
 import { createTalk } from '../talkcoach.js';
 import { crownsFor, recordCrowns, crownBanner, withCrowns, COUNT_BLUNDER_CHECK_RETRIES } from '../crowns.js';
+import { debriefPanel } from '../debrief.js';
+import { botFor, playerLevel } from '../brain.js';
 
 const MODES = [
   { id: 'talk', name: 'Play together', blurb: 'The coach plays alongside you. After the opening it explains the ideas, walks you through each move step by step when you are stuck, and you can ask about — and argue for — any move or plan. Practice games: they count toward the road only if you did not use the coach\'s move suggestions.' },
@@ -59,7 +61,7 @@ function setupView(preset, onStart) {
   const s = store.get();
   const cp = s.coachPlay;
   const rating = Math.round(s.rating.value);
-  const rung = currentRung();
+  const rung = Math.max(currentRung(), botFor(playerLevel(s)));
   const cfg = { level: (preset && preset.level) || rung, color: 'w', mode: cp.mode || 'guided', ease: 0 };
   const easeFor = (n) => Math.min(2, Math.max(0, ((cp.easeBy || {})[n]) | 0));
   cfg.ease = easeFor(cfg.level);
@@ -133,6 +135,7 @@ function gameView(view, ctx, cfg, back) {
   const hintCache = new Map();    // fen -> the engine's best move, searched deeper than the live judge so hints are reliable
   let hintBusy = false;
   const sans = [], ucis = [];
+  let liveDebrief = null;
   // every Coach game is kept in My games from its second move on; leaving mid-game keeps it as an unfinished game
   const glog = createRecorder({ source: 'coach-play', color: me, opp: `${L.who} · ${L.name}${cfg.ease ? ' (eased)' : ''}`, oppElo: easedElo(cfg.level, cfg.ease || 0), level: cfg.level, startFen: START_FEN, extra: { tc: 'unlimited', rated: false } });
 
@@ -500,7 +503,7 @@ function gameView(view, ctx, cfg, back) {
     const crowns = crownsFor({ outcome, hints: hintsUsed, takebacks });
     recordCrowns(L.n, crowns);
     const id = glog.finish(sans.slice(), { result, outcome, reason, pgn, hints: hintsUsed, takebacks, crowns });
-    store.logActivity('games'); trackPlan({ kind: 'play' });
+    store.logActivity('games'); if (sans.length >= 12) store.tick('game'); trackPlan({ kind: 'play' });
     sfx(outcome === 'win' ? 'win' : 'end');
     const rep = buildReport();
     const counts = rep.total >= 6 && !(talkMode && hintedFens.size > 0) && !cfg.ease;
@@ -577,6 +580,8 @@ function gameView(view, ctx, cfg, back) {
 
   function reportView(rep, outcome, reason, id, road, counts, crowns = 0) {
     const root = h('div.page');
+    const deb = debriefPanel(ctx, id);
+    liveDebrief = deb;
     const title = outcome === 'win' ? 'You won!' : outcome === 'draw' ? 'A draw' : 'Game over';
     const cls = ['brilliant', 'great', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder'];
     const stat = (v, l) => h('div.stat', h('b', v), h('span', l));
@@ -586,6 +591,7 @@ function gameView(view, ctx, cfg, back) {
       roadCard(road, outcome, counts, rep, crowns),
       h('div.card.mb', h('div.row.around', stat(rep.accuracy + '%', 'Accuracy'), stat(String(rep.total), 'Your moves'), stat(String(rep.by.blunder || 0), 'Blunders'), stat(String(rep.by.mistake || 0), 'Mistakes')),
         h('div.row.mt.tight', ...cls.filter((c) => rep.by[c]).map((c) => h('span.tag', { class: c }, `${rep.by[c]} ${NICE[c].toLowerCase()}`)))),
+      deb.el,
       repertoireCard(sans, me),
       rep.notes.length ? h('div.card.mb', h('div.card-title', icon('trend', 18), 'Your habits'), ...rep.notes.map((n) => h('div.say', { class: n.tone }, h('p', n.text)))) : null,
       rep.moments.length ? h('div.mb', h('h3', 'Turning points'), h('p.small.muted', 'The moves that cost you most — look at each position and find the problem before you read the coach.'),
@@ -606,5 +612,5 @@ function gameView(view, ctx, cfg, back) {
   setTimeout(() => { if (alive && !over) stage.say(personaLine(L.n, 'greet'), { mood: 'happy' }); }, 700);
   sayText(guided ? `Let's play! You are ${me === 'w' ? 'White' : 'Black'} against ${L.who} (${L.elo}). ${T.habit}\nI will not give you moves unless you ask — and I will stop you if you are about to blunder.` : `Good luck! I will stay quiet and only step in before a serious mistake.`);
   if (me === 'w') beginMyTurn(); else botTurn();
-  return () => { if (!over) glog.leave(sans); alive = false; token++; stage.destroy(); if (talk) talk.destroy(); document.body.classList.remove('in-game'); board.destroy(); };
+  return () => { if (liveDebrief) liveDebrief.stop(); if (!over) glog.leave(sans); alive = false; token++; stage.destroy(); if (talk) talk.destroy(); document.body.classList.remove('in-game'); board.destroy(); };
 }

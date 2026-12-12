@@ -7,25 +7,22 @@ import { applySkins, ACCENTS } from './skins.js';
 import { avatarPicker } from './avatars.js';
 import { getEngine, stopEngine } from './engine-host.js';
 
+// Five places. Everything else is reached from inside one of them.
 const NAV = [
+  { id: 'home', label: 'Today', icon: 'home', hash: '#/' },
   { id: 'play', label: 'Play', icon: 'play', hash: '#/play' },
-  { id: 'analyze', label: 'Analyze', icon: 'search', hash: '#/analyze' },
-  { id: 'learn', label: 'Learn', icon: 'book', hash: '#/learn' },
+  { id: 'teacher', label: 'Teacher', icon: 'swords', hash: '#/teacher' },
   { id: 'train', label: 'Train', icon: 'zap', hash: '#/train' },
-  { id: 'coach', label: 'Coach', icon: 'target', hash: '#/coach' },
+  { id: 'coach', label: 'Progress', icon: 'trend', hash: '#/coach' },
 ];
-const PREP_NAV = { id: 'prep', label: 'Tournament prep', icon: 'trophy', hash: '#/prep' };
-const REP_NAV = { id: 'repertoire', label: 'My repertoire', icon: 'book', hash: '#/repertoire' };
-const SIDE_EXTRA = [
-  { id: 'home', label: 'Home', icon: 'home', hash: '#/' },
-  { id: 'path', label: 'My path', icon: 'target', hash: '#/path' },
-  { id: 'games', label: 'My games', icon: 'list', hash: '#/games' },
-  { id: 'profile', label: 'Profile', icon: 'user', hash: '#/profile' },
-];
-const PROG_NAV = { id: 'program', label: 'Training program', icon: 'award', hash: '#/program' };
+const SUBNAV = {
+  play: [['play', 'Computer', '#/play'], ['coachplay', 'With coach', '#/coach-play'], ['twoplayer', 'With a friend', '#/two-player']],
+  coach: [['coach', 'Overview', '#/coach'], ['analyze', 'Analyze', '#/analyze'], ['games', 'My games', '#/games']],
+};
+const SECTION = { home: 'home', play: 'play', coachplay: 'play', twoplayer: 'play', teacher: 'teacher', train: 'train', learn: 'train', repertoire: 'train', prep: 'train', program: 'train', path: 'coach', coach: 'coach', analyze: 'coach', games: 'coach' };
 const ROUTES = [
   [/^\/?$/, 'home'], [/^\/play$/, 'play'], [/^\/analyze$/, 'analyze'], [/^\/learn(?:\/([a-z]+))?(?:\/([\w-]+))?$/, 'learn'],
-  [/^\/train(?:\/([a-z]+))?$/, 'train'], [/^\/coach$/, 'coach'], [/^\/coach-play$/, 'coachplay'], [/^\/two-player$/, 'twoplayer'], [/^\/games$/, 'games'], [/^\/profile$/, 'profile'], [/^\/path$/, 'path'],
+  [/^\/train(?:\/([a-z]+))?$/, 'train'], [/^\/teacher$/, 'teacher'], [/^\/coach$/, 'coach'], [/^\/coach-play$/, 'coachplay'], [/^\/two-player$/, 'twoplayer'], [/^\/games$/, 'games'], [/^\/profile$/, 'profile'], [/^\/path$/, 'path'],
   [/^\/program(?:\/([a-z]+))?(?:\/([\w-]+))?$/, 'program'],
   [/^\/repertoire(?:\/([a-z]+))?$/, 'repertoire'], [/^\/prep(?:\/([a-z]+))?$/, 'prep'],
 ];
@@ -39,13 +36,13 @@ let routeToken = 0;
 function applyTheme() {
   const s = store.get();
   applySkins(s.settings, s.profile);
-  const c = s.profile.color || '#7c9cff';
+  const c = (!s.profile.color || s.profile.color === '#7c9cff' ? '#e3b04b' : s.profile.color);
   const root = document.documentElement.style;
   root.setProperty('--accent', c);
   root.setProperty('--accent-soft', c + '24');
   const lum = (() => { const n = parseInt(c.slice(1), 16); const r = n >> 16, g = (n >> 8) & 255, b = n & 255; return (0.299 * r + 0.587 * g + 0.114 * b) / 255; })();
   root.setProperty('--accent-ink', lum > 0.62 ? '#0b1020' : '#ffffff');
-  document.querySelector('meta[name=theme-color]').setAttribute('content', s.settings.theme === 'light' ? '#f3f5f9' : s.settings.theme === 'amoled' ? '#000000' : '#0e1015');
+  document.querySelector('meta[name=theme-color]').setAttribute('content', s.settings.theme === 'light' ? '#eef2ee' : s.settings.theme === 'amoled' ? '#000000' : '#0f1715');
   setSoundEnabled(s.settings.sound);
 }
 
@@ -55,10 +52,7 @@ function renderChrome() {
   const mobileItem = (n) => h('a.nav-item', { href: n.hash, dataset: { id: n.id } }, h('span.nav-ic', icon(n.icon, 22)), h('span.nav-label', n.label));
   side.replaceChildren(
     h('a.brand', { href: '#/' }, h('div.brand-mark', '♞'), h('span.brand-text', 'Chess', h('b', 'Coach'))),
-    h('nav.side-nav', { 'aria-label': 'Main' },
-      item(SIDE_EXTRA[0]),
-      h('div.nav-group', 'Practice'), item(PROG_NAV), ...NAV.map(item), item(REP_NAV), item(PREP_NAV),
-      h('div.nav-group', 'You'), ...SIDE_EXTRA.slice(1).map(item)),
+    h('nav.side-nav', { 'aria-label': 'Main' }, ...NAV.map(item), item({ id: 'profile', label: 'Settings', icon: 'user', hash: '#/profile' })),
     h('div.side-foot', h('div#side-rating'), h('div#side-install')),
   );
   bot.replaceChildren(...NAV.map(mobileItem));
@@ -81,8 +75,7 @@ function accountMenu() {
   const m = modal(h('div.account-menu',
     h('div.account-head', avatar(s.profile, 52), h('div.grow', h('b', s.profile.name), h('div.small.muted', `${Math.round(s.rating.value)} · ${rk.name}`))),
     h('div.menu-list',
-      link('home', 'Home', 'Your dashboard', '#/'), link('award', 'Training program', 'Test, train and climb', '#/program'), link('target', 'My path', 'Your next steps', '#/path'), link('book', 'My repertoire', 'Drill the openings you play', '#/repertoire'), link('trophy', 'Tournament prep', 'Get ready for an event', '#/prep'),
-      link('list', 'My games', 'Played and analyzed', '#/games'), link('user', 'Profile & settings', 'Avatar, boards, pieces, theme', '#/profile')),
+      link('user', 'Profile & settings', 'Avatar, boards, pieces, theme', '#/profile'), link('list', 'My games', 'Played and analyzed', '#/games'), link('search', 'Analyze a game', 'Paste or upload a PGN', '#/analyze')),
     app.deferredInstall ? h('button.btn.block.mt', { onclick: async () => { await app.install(); m.close(); } }, icon('download', 16), 'Install the app') : null));
 }
 function refreshChrome() {
@@ -101,9 +94,11 @@ function refreshChrome() {
 }
 
 function setActive(page) {
-  const map = { home: 'home', play: 'play', analyze: 'analyze', learn: 'learn', train: 'train', coach: 'coach', coachplay: 'play', games: 'games', profile: 'profile', path: 'path', repertoire: 'repertoire', prep: 'prep', program: 'program' };
+  const section = SECTION[page] || page;
   document.body.dataset.page = page;
-  document.querySelectorAll('.nav-item').forEach((n) => { const on = n.dataset.id === map[page]; n.classList.toggle('active', on); if (on) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); });
+  document.querySelectorAll('.nav-item').forEach((n) => { const on = n.dataset.id === section; n.classList.toggle('active', on); if (on) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); });
+  const sub = $('#subnav');
+  if (sub) sub.replaceChildren(...(SUBNAV[section] || []).map(([id, label, hash]) => h('a', { href: hash, class: id === page ? 'active' : '' }, label)));
 }
 
 async function route() {
@@ -136,14 +131,15 @@ async function route() {
 function onboarding() {
   const s = store.get();
   if (s.onboarded) return;
-  let name = s.profile.name === 'Player' ? '' : s.profile.name, av = s.profile.avatar, goal = 'play', step = 0;
+  let name = s.profile.name === 'Player' ? '' : s.profile.name, av = s.profile.avatar, goal = 800, step = 0;
   const body = h('div.wizard');
   const m = modal(body, { dismissible: false });
   const dots = () => h('div.wiz-dots', [0, 1, 2].map((i) => h('i', { class: i === step ? 'on' : i < step ? 'done' : '' })));
   const finish = () => {
     store.update((st) => { st.onboarded = true; st.profile.name = name.trim() || 'Player'; st.profile.avatar = av; });
+    store.setOwnRating(goal);
     store.flush(); m.close(); refreshChrome();
-    navigate(goal === 'learn' ? '#/learn/basics' : goal === 'puzzles' ? '#/train' : '#/play');
+    navigate('#/');
   };
   const draw = () => {
     if (step === 0) {
@@ -160,8 +156,8 @@ function onboarding() {
         h('div.row.nowrapr', h('button.btn.big', { onclick: () => { step = 0; draw(); } }, 'Back'), h('button.btn.primary.big.grow', { onclick: () => { step = 2; draw(); } }, 'Continue', icon('right', 16))));
     } else {
       const opt = (id, ic, t, sub) => h('button.goal', { class: goal === id ? 'active' : '', onclick: () => { goal = id; draw(); } }, h('span.goal-ic', icon(ic, 22)), h('span.grow', h('b', t), h('small', sub)), h('span.goal-check', icon('check', 14)));
-      body.replaceChildren(dots(), h('div.center', h('h2', 'Where would you like to start?'), h('p.muted', 'Your rating starts at 600 and adjusts quickly as you play.')),
-        h('div.goals', opt('learn', 'graduation', 'I’m new to chess', 'A short, friendly course on how the pieces move'), opt('play', 'play', 'I know the rules', 'Play your first game and get a rating'), opt('puzzles', 'zap', 'Test my tactics', 'Solve puzzles that adapt to your level')),
+      body.replaceChildren(dots(), h('div.center', h('h2', 'How strong are you now?'), h('p.muted', 'A rough answer is fine. It adjusts as you play.')),
+        h('div.goals', opt(400, 'graduation', 'New to chess', 'Start with how the pieces move'), opt(800, 'play', 'I know the rules', 'Around 600 to 1000'), opt(1300, 'zap', 'I play often', 'Around 1100 to 1500'), opt(1700, 'trophy', 'Strong club player', '1600 and up')),
         h('div.row.nowrapr', h('button.btn.big', { onclick: () => { step = 1; draw(); } }, 'Back'), h('button.btn.primary.big.grow', { onclick: finish }, 'Start', icon('right', 16))));
     }
   };

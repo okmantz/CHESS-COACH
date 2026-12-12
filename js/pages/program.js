@@ -23,7 +23,8 @@ export default async function programPage(view, ctx) {
   function render() {
     const [mode, arg] = ctx.params;
     const p = P.prog();
-    if (!p || (!p.assessed && mode !== 'assess')) return welcome();
+    if (mode === 'drill') P.ensure();
+    else if (!p || (!p.assessed && mode !== 'assess')) return welcome();
     if (mode === 'assess') return assess(+ctx.query.n || 24);
     if (mode === 'session') return session(arg);
     if (mode === 'drill' && skillById(arg)) return drill(skillById(arg), 8, () => go('#/program'));

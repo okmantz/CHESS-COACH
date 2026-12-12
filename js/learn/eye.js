@@ -23,6 +23,7 @@ const GREEN = '#5fc88f', RED = '#ef6b6b', BLUE = '#62b8ff';
 export const eyeStats = () => store.get().eye || {};
 function tally(step, hit, total) {
   store.update((s) => { s.eye = s.eye || {}; const e = s.eye[step] || (s.eye[step] = { hit: 0, total: 0 }); e.hit += hit; e.total += total; });
+  if (total) store.observe({ skill: step === 'best' ? 'tactics' : 'safety', level: 1100, score: hit / total, weight: 0.4 });
 }
 
 /** Menu: play a game with the scan, or drill positions. */
