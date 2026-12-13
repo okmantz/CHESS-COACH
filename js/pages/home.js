@@ -7,6 +7,7 @@ import { buildToday, playerLevel, nextGoal, focusSkills, styleProfile } from '..
 import { analyze } from '../adapt.js';
 import { unstudied, studyGames } from '../importer.js';
 import * as Prep from '../prep.js';
+import { thinkSummary } from '../thinking.js';
 
 export default async function home(view, ctx) {
   const s = store.get();
@@ -70,7 +71,7 @@ export default async function home(view, ctx) {
       h('h1', s.profile.name && s.profile.name !== 'Player' ? `${s.profile.name}, let's get to ${goal}` : `Let's get to ${goal}`),
       h('div.td-goal', h('b', String(level)), h('div.td-bar', h('i', { style: { width: `${pct}%` } })), h('span', String(goal))),
       !(s.profile.ext && s.profile.ext.rating) ? h('a.td-fix', { href: '#/coach?import=1' }, games ? 'Rating look wrong? Set your real one' : 'Set your rating') : null),
-    hero, flagship, list,
+    hero, flagship, thinkLink(s), list,
     live ? h('a.btn.block', { href: '#/play' }, icon('play', 16), 'Resume your unfinished game') : null,
     report, learned));
 
@@ -84,4 +85,13 @@ export default async function home(view, ctx) {
     .then(() => { if (alive) home(view, null); })
     .catch(() => { status.remove(); });
   return () => { alive = false; };
+}
+
+/** The middlegame thinking trainer, right under Tournament prep: the middlegame is where most points are lost at club level. */
+function thinkLink(s) {
+  const t = thinkSummary(s);
+  return h('a.td-prep.td-think', { href: '#/learn/middlegames/think' },
+    h('span.td-prep-ic', icon('target', 24)),
+    h('span.grow', h('b', 'Middlegame: think it through'), h('small', t ? `${t.text}. Positions from your own games first.` : 'Threats, plan, candidates, choice: train the routine on positions from your own games.')),
+    icon('right', 18));
 }

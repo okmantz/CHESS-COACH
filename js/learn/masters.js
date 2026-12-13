@@ -19,6 +19,7 @@ import { legalTargetsFor, checkSquare, uciOf, engineSafe, gameOverReason } from 
 import { classBadge } from '../components.js';
 import { moveInsight, narrateInsight } from '../insight.js';
 import { explainPanel } from '../explainui.js';
+import { coachPanel } from '../coachpanel.js';
 import { play as sfx, playForMove } from '../sound.js';
 import { revealBelow } from '../playout.js';
 
@@ -225,6 +226,7 @@ export function masterPage(root, ctx, id, back) {
       prompt.replaceChildren(h('div.task-ask', icon('bulb', 18), h('span', 'Read why, then continue.')));
       actions.replaceChildren(
         h('button.btn.small', { onclick: () => { clear(); explain = explainPanel({ ctx, board, fen: before, known: [uci], title: `Engine check of ${mv.san}` }); extra.replaceChildren(h('div.card', explain.el)); } }, icon('eye', 15), 'Go deeper'),
+        h('button.btn.small', { onclick: () => askAbout(mv) }, icon('graduation', 15), 'Ask the coach'),
         h('button.btn.primary', { onclick: () => { if (explain) explain.restore(); clear(); board.clearOverlays(); ask(); } }, 'Continue', icon('right', 16)));
       // engine opinion: is the master's move the engine's choice, and by how much?
       try {
@@ -235,6 +237,16 @@ export function masterPage(root, ctx, id, back) {
         engineBox.replaceChildren(h('div.row.tight', h('b.small', 'Engine check'), w.label ? h('span.tag', { class: w.label.tone }, w.label.text) : null), eng.length ? pointList(eng) : null);
         if (eng.length) notes[ply - 1].text += ` Engine: ${eng.map((p) => p.text).join(' ')}`;
       } catch (e) { engineBox.remove(); }
+    }
+
+    // step through the game so far, ask why a move was played, or try your own move (or the opponent's) and compare
+    function askAbout(mv) {
+      clear();
+      const c = new Chess(); const played = [];
+      for (const san of moves.slice(0, ply)) { try { played.push(c.move(san)); } catch (e) { break; } }
+      const panel = coachPanel({ ctx, board, host: extra, startFen: new Chess().fen(), moves: played, focusIndex: played.length - 1, title: `Ask about ${mv.san}`,
+        onClose: () => { explain = null; extra.replaceChildren(); show(mv); } });
+      explain = { cancel: () => panel.close(true), restore: () => {} };
     }
 
     function done() {

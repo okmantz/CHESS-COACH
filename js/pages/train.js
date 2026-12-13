@@ -13,6 +13,8 @@ import { play as sfx, playForMove } from '../sound.js';
 import { statBox, emptyState } from '../components.js';
 import { explainPanel, whyNotPanel } from '../explainui.js';
 import { continuePlay } from '../learn/continueplay.js';
+import { coachPanel } from '../coachpanel.js';
+import { withTimeout } from '../safeengine.js';
 import { eyeTrainer } from '../learn/eye.js';
 import { safeDrill } from '../learn/safecheck.js';
 import { markDaily } from '../daily.js';
@@ -114,8 +116,13 @@ function puzzleBoardUI(ctx) {
     state.idx++;
     if (state.idx >= state.p.m.length || state.chess.isCheckmate()) { state.locked = true; setTimeout(() => onSolved(state.mistakes === 0), 250); return true; }
     state.locked = true;
+    const p = state.p;
     setTimeout(() => {
-      const r = state.p.m[state.idx]; const rm = state.chess.move({ from: r.slice(0, 2), to: r.slice(2, 4), promotion: r[4] });
+      if (state.p !== p) return; // a new puzzle was loaded meanwhile
+      let rm = null;
+      try { const r = p.m[state.idx]; rm = state.chess.move({ from: r.slice(0, 2), to: r.slice(2, 4), promotion: r[4] }); } catch (e) { rm = null; }
+      // a puzzle whose stored reply cannot be played counts as solved here, so the board never stays locked
+      if (!rm) { state.locked = true; onSolved(state.mistakes === 0); return; }
       playForMove(rm, state.chess.inCheck());
       board.setPosition(state.chess.fen(), { lastMove: { from: rm.from, to: rm.to }, animate: [{ from: rm.from, to: rm.to }], check: checkSquare(state.chess) });
       state.idx++; state.locked = false;
@@ -155,14 +162,32 @@ function puzzleRunner(root, ctx, cfg, back) {
   const info = h('div');
   const btnHint = h('button.btn', { onclick: () => { failedFlag = true; ui.showHint(); } }, icon('bulb', 16), 'Hint');
   const btnSol = h('button.btn', { onclick: () => giveUp() }, icon('eye', 16), 'Solution');
-  const btnNext = h('button.btn.primary.hidden', { onclick: () => next() }, 'Next puzzle', icon('right', 16));
+  // Next is always on screen: before the puzzle is over it skips it (counted as not solved), afterwards it moves on
+  const nextLabel = h('span', 'Skip');
+  const btnNext = h('button.btn', { onclick: () => next(true) }, nextLabel, icon('right', 16));
+  const setNext = (over) => { nextLabel.textContent = over ? 'Next puzzle' : 'Skip'; btnNext.classList.toggle('primary', !!over); };
+  let isOver = false;
+  const btnCoach = h('button.btn.hidden', { onclick: () => openCoach() }, icon('graduation', 16), 'Ask the coach');
   const prog = h('span.tag.accent');
   const theme = cfg.theme;
   const after = h('div');            // explanation + keep-playing live here once the puzzle is over
   const btnPlay = h('button.btn.hidden', { onclick: () => keepPlaying() }, icon('play', 16), 'Keep playing');
   const steps = h('ol.how-steps', h('li', h('b', 'Scan'), ' checks, captures, threats'), h('li', h('b', 'Move'), ' on the board'), h('li', h('b', 'Understand'), ' why, then play on'));
   let explain = null, stopPlay = null, endState = null;
-  const clearAfter = () => { if (explain) { explain.cancel(); explain = null; } if (stopPlay) { stopPlay(); stopPlay = null; } after.replaceChildren(); btnPlay.classList.add('hidden'); };
+  let coach = null;
+  const clearAfter = () => { if (coach) { const c = coach; coach = null; c.close(true); } if (explain) { explain.cancel(); explain = null; } if (stopPlay) { stopPlay(); stopPlay = null; } after.replaceChildren(); btnPlay.classList.add('hidden'); btnCoach.classList.add('hidden'); };
+  /** Step through the solution with the coach, ask why, and try any other move for either side. */
+  function openCoach() {
+    if (!current) return;
+    if (explain) { explain.restore(); explain.cancel(); explain = null; }
+    if (stopPlay) { stopPlay(); stopPlay = null; }
+    after.replaceChildren();
+    const c = new Chess(current.f); const moves = [];
+    for (const u of current.m) { try { moves.push(c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] })); } catch (e) { break; } }
+    ui.board.clearOverlays();
+    coach = coachPanel({ ctx, board: ui.board, host: after, startFen: current.f, moves, side: new Chess(current.f).turn(), focusIndex: 0, title: 'Explore the puzzle',
+      onClose: () => { coach = null; ui.board.setPosition(c.fen(), { animate: false, check: checkSquare(c) }); } });
+  }
   /** Once solved (or revealed): say why, and offer to carry the game on from the final position. */
   function review(p) {
     const c = new Chess(p.f); let last = null;
@@ -171,6 +196,7 @@ function puzzleRunner(root, ctx, cfg, back) {
     explain = explainPanel({ ctx, board: ui.board, fen: p.f, known: p.m });
     after.replaceChildren(h('div.card', explain.el));
     if (!c.isGameOver()) btnPlay.classList.remove('hidden');
+    btnCoach.classList.remove('hidden');
   }
   function keepPlaying() {
     if (!endState) return;
@@ -184,7 +210,7 @@ function puzzleRunner(root, ctx, cfg, back) {
     h('div.row.between.learn-top', h('button.back', { onclick: back }, icon('left', 16), ctx.query.from === 'prep' ? 'Tournament prep' : 'Train'), prog),
     h('div.game-layout.learn-layout',
       h('div.board-col', h('div.board-box', ui.board.el)),
-      h('div.side-col', h('div.card', title, meta, steps, status, info), after, h('div.learn-actions', h('div.row.pg-actions', btnHint, btnSol, btnPlay, btnNext)))));
+      h('div.side-col', h('div.card', title, meta, steps, status, info), after, h('div.learn-actions', h('div.row.pg-actions', btnHint, btnSol, btnCoach, btnPlay, btnNext)))));
 
   ui.on(async (clean) => {
     if (!alive) return;
@@ -194,7 +220,7 @@ function puzzleRunner(root, ctx, cfg, back) {
     done++; if (ok) solvedHere++;
     sfx(ok ? 'win' : 'move');
     status.className = 'pz-status ' + (ok ? 'good' : ''); status.replaceChildren(icon('check', 18), ok ? 'Solved!' : 'Solved — with help');
-    btnNext.classList.remove('hidden'); btnHint.disabled = btnSol.disabled = true;
+    isOver = true; setNext(true); btnHint.disabled = btnSol.disabled = true;
     const r = store.get().puzzles.rating;
     info.replaceChildren(h('div.small.muted.mt', `Puzzle rating ${r}`));
     refreshProg();
@@ -213,11 +239,16 @@ function puzzleRunner(root, ctx, cfg, back) {
     failedFlag = true; if (!current._failed) { current._failed = true; store.recordPuzzle(current.t, false, current.id, current.r); }
     const sol = ui.solution(); ui.reveal();
     status.className = 'pz-status bad'; status.replaceChildren(icon('eye', 18), `Solution: ${sol.join(' ')}`);
-    btnNext.classList.remove('hidden'); btnHint.disabled = btnSol.disabled = true; done++; refreshProg();
+    isOver = true; setNext(true); btnHint.disabled = btnSol.disabled = true; done++; refreshProg();
     info.replaceChildren();
     review(current);
   }
-  function next() {
+  function next(fromButton = false) {
+    // skipping an unfinished puzzle: it counts as seen and not solved
+    if (fromButton && current && !isOver) {
+      if (!current._failed) { current._failed = true; store.recordPuzzle(current.t, false, current.id, current.r); ctx.refreshChrome(); }
+      done++; refreshProg();
+    }
     clearAfter();
     if (cfg.count && done >= cfg.count) { finishSet(); return; }
     const p = pickPuzzle(theme, used, 0);
@@ -228,7 +259,7 @@ function puzzleRunner(root, ctx, cfg, back) {
     title.textContent = `${me === 'w' ? 'White' : 'Black'} to move`;
     meta.textContent = `${p.t.map((t) => THEME_LABELS[t] || t).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3).join(' · ')} · rated ${p.r}`;
     status.className = 'pz-status'; status.replaceChildren(icon('target', 18), p.t.includes('defensive') ? 'Find the only move that holds.' : p.m.length > 1 ? 'Find the best sequence.' : 'Find the best move.');
-    info.replaceChildren(); btnNext.classList.add('hidden'); btnHint.disabled = btnSol.disabled = false; refreshProg();
+    info.replaceChildren(); isOver = false; setNext(false); btnHint.disabled = btnSol.disabled = false; refreshProg();
   }
   function finishSet() {
     document.body.classList.remove('in-learn');
@@ -298,13 +329,17 @@ function mistakeRunner(root, ctx, cfg, back) {
   const ui = puzzleBoardUI(ctx);
   let alive = true, current = null, solvedOnce = false, tries = 0;
   const all = () => store.get().mistakes.filter((m) => !cfg.tag || m.tag === cfg.tag);
-  const queue = () => { const now = Date.now(); const l = all().filter((m) => (m.due || 0) <= now); l.sort((a, b) => (a.box - b.box) || (a.due - b.due)); return l; };
+  const queue = () => { const now = Date.now(); const l = all().filter((m) => (m.due || 0) <= now && !skipped.has(m.id)); l.sort((a, b) => (a.box - b.box) || (a.due - b.due)); return l; };
   const title = h('h2', { style: { margin: 0 } });
   const status = h('div.pz-status');
   const info = h('div');
   const btnHint = h('button.btn', { onclick: () => { tries = Math.max(tries, 1); ui.showHint(); } }, icon('bulb', 16), 'Hint');
   const btnSol = h('button.btn', { onclick: () => reveal() }, icon('eye', 16), 'Show answer');
-  const btnNext = h('button.btn.primary.hidden', { onclick: () => next() }, 'Next', icon('right', 16));
+  // Next is always available: before the position is solved it skips it for this visit (it stays due for next time)
+  const skipped = new Set();
+  const nextLabel = h('span', 'Skip');
+  const btnNext = h('button.btn', { onclick: () => { if (current && !solvedOnce) skipped.add(current.id); next(); } }, nextLabel, icon('right', 16));
+  const setNext = (over) => { nextLabel.textContent = over ? 'Next' : 'Skip'; btnNext.classList.toggle('primary', !!over); };
   const after = h('div');
   const btnPlay = h('button.btn.hidden', { onclick: () => keepPlaying() }, icon('play', 16), 'Keep playing');
   let explainer = null, stopPlay = null, endFen = null;
@@ -337,11 +372,11 @@ function mistakeRunner(root, ctx, cfg, back) {
     if (uciOf(mm) === current.best) return { ok: true, exact: true };
     if (uciOf(mm) === current.played) return { ok: false, same: true };
     try {
-      const e = await ctx.engine(); if (!engineSafe(probe.fen())) return { ok: false };
+      const e = await withTimeout(ctx.engine(), 20000, 'Loading the engine'); if (!engineSafe(probe.fen())) return { ok: false };
       // best move and the tried move are compared INSIDE ONE search (never two separate searches)
-      const j = await judgeMove(e, current.fen, uciOf(mm), { depth: 15, movetime: 2000, verify: false });
+      const j = await withTimeout(judgeMove(e, current.fen, uciOf(mm), { depth: 15, movetime: 2000, verify: false }), 12000);
       return { ok: j.loss <= 5, san: mm.san };
-    } catch (er) { return { ok: false }; }
+    } catch (er) { return { ok: false, unchecked: true }; }
   }
   ui.on(() => {}, () => {}, () => {});
   // custom attempt handler: validate via check()
@@ -356,18 +391,18 @@ function mistakeRunner(root, ctx, cfg, back) {
       ui.board.setPosition(ui.state.chess.fen(), { lastMove: { from: mm.from, to: mm.to }, animate: false });
       status.className = 'pz-status good'; status.replaceChildren(icon('check', 18), r.exact ? 'Yes — that is the move.' : `${mm.san} works too. The engine's pick was ${current.bestSan}.`);
       if (!solvedOnce) { grade(tries === 0); trackPlan({ kind: 'mistakes', tag: current.tag }); store.logActivity('puzzles', 0); }
-      solvedOnce = true; explain(); btnNext.classList.remove('hidden'); btnHint.disabled = btnSol.disabled = true; sfx('win');
+      solvedOnce = true; explain(); setNext(true); btnHint.disabled = btnSol.disabled = true; sfx('win');
       markDaily('mistake'); review(ui.state.chess.fen()); return true;
     }
     tries++; ui.state.locked = false; ui.board.shake(); sfx('bad');
     ui.board.setPosition(current.fen, { animate: false });
-    status.className = 'pz-status bad'; status.replaceChildren(icon('x', 18), r.same ? `${mm.san} is the move you played in the game. Look for something better.` : `${mm.san} doesn't solve it. Try again.`);
+    status.className = 'pz-status bad'; status.replaceChildren(icon('x', 18), r.same ? `${mm.san} is the move you played in the game. Look for something better.` : r.unchecked ? `I could not check ${mm.san} with the engine just now. Try it again, try another move, or press Show answer.` : `${mm.san} doesn't solve it. Try again.`);
     return false;
   };
   function reveal() {
     if (!solvedOnce) { grade(false); solvedOnce = true; }
     ui.reveal(); explain(); status.className = 'pz-status bad'; status.replaceChildren(icon('eye', 18), `Answer: ${current.bestSan}`);
-    btnNext.classList.remove('hidden'); btnHint.disabled = btnSol.disabled = true;
+    setNext(true); btnHint.disabled = btnSol.disabled = true;
     const c = new Chess(current.fen); c.move({ from: current.best.slice(0, 2), to: current.best.slice(2, 4), promotion: current.best[4] });
     review(c.fen());
   }
@@ -381,7 +416,7 @@ function mistakeRunner(root, ctx, cfg, back) {
     title.textContent = `${current.color === 'w' ? 'White' : 'Black'} to move`;
     root.querySelector('#mm').textContent = `Move ${current.moveNo} of one of your games · ${q.length} due`;
     status.className = 'pz-status'; status.replaceChildren(icon('target', 18), 'You went wrong here. Find a better move.');
-    info.replaceChildren(); btnNext.classList.add('hidden'); btnHint.disabled = btnSol.disabled = false;
+    info.replaceChildren(); setNext(false); btnHint.disabled = btnSol.disabled = false;
   }
   next();
   return () => { alive = false; clearAfter(); ui.board.destroy(); document.body.classList.remove('in-learn'); };

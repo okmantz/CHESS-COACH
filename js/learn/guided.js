@@ -16,6 +16,8 @@ import { playChip, isPhone, revealBelow } from '../playout.js';
 import { createRecorder, resultOf } from '../gamelog.js';
 import { continuePlay } from './continueplay.js';
 import { recordMiss, result, noteTraining } from '../adapt.js';
+import { withTimeout, fallbackMove } from '../safeengine.js';
+import { coachPanel } from '../coachpanel.js';
 
 export const lessonDone = (track, id) => !!(store.get().lessons[track][id] || {}).done;
 function mark(track, id, patch) {
@@ -27,7 +29,8 @@ function mark(track, id, patch) {
  * @param opts.startMode  'practice' opens straight in Practice (the endgame shuffle uses this)
  * @param opts.backLabel  text of the back button
  * @param opts.next       { label, run }  shown when the lesson ends (e.g. "Next endgame")
- * @param opts.skip       { label, run }  shown while practising (e.g. "Skip")
+ * @param opts.skip       { label, run }  shown while practising (e.g. "Skip"). Without it, `next` is offered as a skip,
+ *                        so there is always a way forward even when a position is not finished.
  * @param opts.onFinish   called once with { result: 'win'|'draw'|'lose', acc, clean } when the lesson ends
  */
 export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
@@ -62,7 +65,17 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
   const show = (mv, anim = true) => board.setPosition(chess.fen(), { lastMove: mv ? { from: mv.from, to: mv.to } : null, animate: anim && mv ? [{ from: mv.from, to: mv.to }] : false, check: checkSquare(chess) });
   const goalText = () => isEnd ? (lesson.goal === 'win' ? 'Goal: win this position.' : `Goal: hold the draw for ${lesson.holdMoves} moves.`) : `Play ${lesson.moves} accurate moves following the plan.`;
 
-  async function bestOf(fen, depth = 15) { const e = await ctx.engine(); if (!engineSafe(fen)) return null; const r = await e.go({ fen, depth, multipv: 1 }); return r.lines[0] ? { uci: r.lines[0].pv[0], white: r.lines[0].white, pv: r.lines[0].pv } : null; }
+  async function bestOf(fen, depth = 15, movetime = 1500) {
+    if (!engineSafe(fen)) return null;
+    const e = await withTimeout(ctx.engine(), 20000, 'Loading the engine');
+    const r = await withTimeout(e.go({ fen, depth, movetime, multipv: 1 }), movetime + 9000);
+    return r.lines[0] && r.lines[0].pv ? { uci: r.lines[0].pv[0], white: r.lines[0].white, pv: r.lines[0].pv } : null;
+  }
+  // there is always a way forward: Skip (or the lesson's own "next") is on screen during the whole practice
+  const forward = opts.skip || (opts.next ? { label: 'Skip', run: opts.next.run } : null);
+  const forwardBtn = () => forward ? h('button.btn', { onclick: () => { dropGame(); alive = false; token++; forward.run(); } }, icon('right', 16), forward.label) : null;
+  let engineNoted = false;
+  const engineTrouble = () => { if (engineNoted) return; engineNoted = true; bubble('The engine is slow on this device right now, so the opponent is playing simple moves until it recovers. You can keep going, or press Skip.', 'bad'); };
   const povOf = (white, color) => povWin(white, color);
 
   function setMode(m) {
@@ -70,14 +83,14 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
     reset(); say.replaceChildren();
     if (m === 'watch') watch(); else practice();
   }
-  function reset() { if (stopPlay) { stopPlay(); stopPlay = null; } after.replaceChildren(); dropGame(); chess = new Chess(start); over = false; learnerMoves = 0; accSum = 0; hintLevel = 0; hintsUsed = 0; bestKnown = null; history = []; locked = true; board.clearOverlays(); show(null, false); board.setInteractive(false); }
+  function reset() { if (panel) { const p = panel; panel = null; p.close(true); } if (stopPlay) { stopPlay(); stopPlay = null; } after.replaceChildren(); dropGame(); chess = new Chess(start); over = false; learnerMoves = 0; accSum = 0; hintLevel = 0; hintsUsed = 0; bestKnown = null; history = []; locked = true; board.clearOverlays(); show(null, false); board.setInteractive(false); }
 
   /* ----- WATCH: engine plays both sides, coach narrates ----- */
   function watch() {
     const my = token; let auto = false, running = false, step = 0;
     const next = h('button.btn.primary.grow', { onclick: () => doStep() }, 'Next move', icon('right', 18));
     const autoBtn = h('button.btn', { onclick: () => { auto = !auto; autoBtn.classList.toggle('primary', auto); if (auto) loop(); } }, icon('play', 16), 'Auto');
-    ctrl.replaceChildren(next, autoBtn, h('button.btn', { onclick: () => setMode('practice') }, 'Your turn'), h('button.btn', { onclick: () => setMode('watch') }, icon('repeat', 16)));
+    ctrl.replaceChildren(next, autoBtn, h('button.btn', { onclick: () => setMode('practice') }, 'Your turn'), h('button.btn', { onclick: () => setMode('watch') }, icon('repeat', 16)), forwardBtn());
     stat.textContent = 'The coach plays both sides with perfect play.';
     bubble(`${goalText()} Watch how the stronger side makes progress — then you'll do it yourself.`);
     async function doStep() {
@@ -85,15 +98,17 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
       running = true; next.disabled = true;
       try {
         const side2move = chess.turn();
-        let uci;
-        const b = await bestOf(chess.fen(), 14);
-        if (!b || !alive || my !== token) return;
-        uci = b.uci;
+        let uci, b = null;
+        try { b = await bestOf(chess.fen(), 14); } catch (e) { console.warn(e); }
+        if (!alive || my !== token) return;
+        uci = b ? b.uci : fallbackMove(chess.fen());
+        if (!uci) { over = true; return; }
+        if (!b) b = { uci, white: null };
         const note = narrateMove(chess.fen(), uci);
         const mv = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
         playForMove(mv, chess.inCheck()); show(mv);
         const learnerSide = side2move === side;
-        bubble(`${learnerSide ? (isEnd ? 'Stronger side' : 'You') : 'Defender'}: ${note}  (${fmtEval(b.white)})`, learnerSide ? 'good' : '');
+        bubble(`${learnerSide ? (isEnd ? 'Stronger side' : 'You') : 'Defender'}: ${note}${b.white ? `  (${fmtEval(b.white)})` : ''}`, learnerSide ? 'good' : '');
         step++;
         const r = gameOverReason(chess);
         if (r) { over = true; bubble(chess.isCheckmate() ? 'Checkmate! That is the technique.' : `The game ends in a draw (${r}).`, 'good'); mark(track, lesson.id, (l) => ({ watched: true })); }
@@ -107,8 +122,9 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
   function practice() {
     const hintBtn = h('button.btn', { onclick: () => hint() }, icon('bulb', 16), 'Hint');
     ctrl.replaceChildren(hintBtn, h('button.btn', { onclick: () => takeback() }, icon('undo', 16), 'Takeback'), h('button.btn', { onclick: () => setMode('practice') }, icon('repeat', 16), 'Restart'), h('button.btn', { onclick: () => setMode('watch') }, icon('eye', 16), 'Watch again'),
-      opts.skip ? h('button.btn', { onclick: () => { dropGame(); alive = false; token++; opts.skip.run(); } }, icon('right', 16), opts.skip.label) : null);
-    bubble(`${goalText()} I'll score each of your moves and explain.`);
+      h('button.btn', { onclick: () => askCoach() }, icon('graduation', 16), 'Ask the coach'),
+      forwardBtn());
+    bubble(`${goalText()} I'll score each of your moves and explain. Press Ask the coach to question any move, yours or the opponent's.`);
     nextTurn();
   }
   async function nextTurn() {
@@ -116,22 +132,31 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
     const my = token;
     updateStat();
     if (chess.turn() === side) {
-      locked = true; hintLevel = 0;
-      const b = await bestOf(chess.fen()); if (my !== token || !alive) return;
-      bestKnown = b; locked = false; board.setInteractive(true);
-    } else {
-      locked = true; board.setInteractive(false);
-      try {
-        const e = await ctx.engine(); if (my !== token || !alive) return;
-        const r = await botMove(e, chess.fen(), isEnd ? 10 : 8, { clock: { ms: 4000, inc: 0 } });
-        if (my !== token || !alive) return;
-        await new Promise((res) => setTimeout(res, 450)); if (my !== token || !alive) return;
-        const mv = chess.move({ from: r.uci.slice(0, 2), to: r.uci.slice(2, 4), promotion: r.uci[4] });
-        history.push(mv.san); playForMove(mv, chess.inCheck()); show(mv); keepGame();
-        if (checkOver()) return;
-      } catch (er) { console.warn(er); }
-      nextTurn();
+      // your move: the board is open at once; the engine's best move (for hints) is fetched in the background
+      hintLevel = 0; bestKnown = null; locked = false; board.setInteractive(true);
+      stat.textContent += ' · your move';
+      const fen = chess.fen();
+      bestOf(fen).then((b) => { if (my === token && alive && chess.fen() === fen) bestKnown = b; }).catch(() => {});
+      return;
     }
+    locked = true; board.setInteractive(false);
+    stat.textContent += ' · opponent is thinking…';
+    let uciMove = null;
+    try {
+      const e = await withTimeout(ctx.engine(), 20000, 'Loading the engine'); if (my !== token || !alive) return;
+      const r = await withTimeout(botMove(e, chess.fen(), isEnd ? 10 : 8, { clock: { ms: 4000, inc: 0 } }), 15000);
+      uciMove = r && r.uci;
+    } catch (er) { console.warn(er); }
+    if (my !== token || !alive) return;
+    if (!uciMove) { uciMove = fallbackMove(chess.fen()); if (uciMove) engineTrouble(); }
+    await new Promise((res) => setTimeout(res, 350)); if (my !== token || !alive) return;
+    let mv = null;
+    try { mv = uciMove && chess.move({ from: uciMove.slice(0, 2), to: uciMove.slice(2, 4), promotion: uciMove[4] }); } catch (e) { mv = null; }
+    if (!mv) { const fb = fallbackMove(chess.fen()); try { mv = fb && chess.move({ from: fb.slice(0, 2), to: fb.slice(2, 4), promotion: fb[4] }); } catch (e) { mv = null; } }
+    if (!mv) { checkOver() || finish('draw', 'no move could be played'); return; }
+    history.push(mv.san); playForMove(mv, chess.inCheck()); show(mv); keepGame();
+    if (checkOver()) return;
+    nextTurn();
   }
   function updateStat() {
     stat.textContent = isEnd ? (lesson.goal === 'draw' ? `Moves held: ${learnerMoves}/${lesson.holdMoves}` : `Moves: ${learnerMoves}`) : `Move ${Math.min(learnerMoves + 1, lesson.moves)} of ${lesson.moves}`;
@@ -144,24 +169,29 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
     locked = true; board.clearOverlays(); history.push(mv.san); playForMove(mv, chess.inCheck()); show(mv, false);
     learnerMoves++; keepGame();
     const my = token;
-    // evaluate the played move against the best move
-    let cls = 'good', loss = 0, afterEval = null, bestUci = before ? before.uci : null;
+    // evaluate the played move against the best move (one quick search; the board says what is happening meanwhile)
+    let cls = 'good', loss = 0, afterEval = null, bestUci = before ? before.uci : null, graded = false;
+    stat.textContent = 'The coach is checking your move…';
     try {
-      afterEval = gameOverReason(chess) ? null : await bestOf(chess.fen(), 12);
-      if (my !== token || !alive) return true;
-      if (chess.isCheckmate()) { cls = 'best'; loss = 0; }
+      if (chess.isCheckmate()) { cls = 'best'; loss = 0; graded = true; }
       else if (engineSafe(fenBefore)) {
         // same-search comparison (see judge.js): the played move and the best move are valued in one search
-        const j = await judgeMove(await ctx.engine(), fenBefore, uciOf(mv), { depth: 15, movetime: 2000 });
+        const e = await withTimeout(ctx.engine(), 20000, 'Loading the engine');
+        const j = await withTimeout(judgeMove(e, fenBefore, uciOf(mv), { depth: 14, movetime: 1200, verify: false }), 15000);
         if (my !== token || !alive) return true;
-        cls = j.cls; loss = j.loss; bestUci = j.best;
+        cls = j.cls; loss = j.loss; bestUci = j.best; graded = true;
+        afterEval = gameOverReason(chess) ? null : { white: j.playedEval };
       }
-    } catch (er) { /* ignore */ }
+    } catch (er) { console.warn(er); }
+    if (my !== token || !alive) return true;
+    updateStat();
     accSum += moveAccuracy(loss);
-    const best = bestUci && bestUci !== uciOf(mv) ? new Chess(fenBefore).move({ from: bestUci.slice(0, 2), to: bestUci.slice(2, 4), promotion: bestUci[4] }).san : null;
+    let best = null;
+    try { best = bestUci && bestUci !== uciOf(mv) ? new Chess(fenBefore).move({ from: bestUci.slice(0, 2), to: bestUci.slice(2, 4), promotion: bestUci[4] }).san : null; } catch (e) { best = null; }
     if (best && loss >= 10) recordMiss({ source: 'lesson', fen: fenBefore, best: bestUci, played: uciOf(mv), san: mv.san, bestSan: best, loss, phase: isEnd ? 'endgame' : 'middlegame', tag: isEnd ? 'endgame-technique' : 'positional' });
-    const talk = h('div', h('div.row.tight', classBadge(cls), h('b', mv.san)), h('div.small', cls === 'best' || cls === 'excellent' ? (quickComment(fenBefore, uciOf(mv)) || 'Exactly the right idea.') : cls === 'good' ? 'Fine, but there was something sharper.' : 'That lets the position slip.'), best && loss > 2 ? h('div.small.muted', `The engine preferred ${best}.`) : null,
-      best && bestUci && loss > 5 ? h('div.row.tight.mt-s', playChip(`Try ${best} instead`, () => tryInstead(fenBefore, bestUci, moveAccuracy(loss)), 'undo')) : null);
+    const talk = !graded ? h('div', h('b', mv.san), h('div.small.muted', 'I could not check this move with the engine just now. Keep playing.')) : h('div', h('div.row.tight', classBadge(cls), h('b', mv.san)), h('div.small', cls === 'best' || cls === 'excellent' ? (quickComment(fenBefore, uciOf(mv)) || 'Exactly the right idea.') : cls === 'good' ? 'Fine, but there was something sharper.' : 'That lets the position slip.'), best && loss > 2 ? h('div.small.muted', `The engine preferred ${best}.`) : null,
+      h('div.row.tight.mt-s', best && bestUci && loss > 5 ? playChip(`Try ${best} instead`, () => tryInstead(fenBefore, bestUci, moveAccuracy(loss)), 'undo') : null,
+        h('button.chip', { onclick: () => askCoach(fenBefore, uciOf(mv), best && loss > 2 ? bestUci : null) }, best && loss > 2 ? `${mv.san} or ${best}?` : 'Ask why')));
     bubble(talk, loss <= 5 ? 'good' : 'bad');
     sfx(loss <= 5 ? 'good' : 'bad');
     if (loss > 12 && best && bestUci) board.setArrows([{ from: bestUci.slice(0, 2), to: bestUci.slice(2, 4), color: '#5fc88f', opacity: 0.8 }]);
@@ -176,8 +206,16 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
     if (chess.history().length === 0 && chess.turn() !== side) { /* learner is to move at start */ }
     board.clearOverlays(); show(null, false); bubble('Takeback — try a different idea.'); nextTurn();
   }
-  function hint() {
-    if (locked || over || !bestKnown) return;
+  async function hint() {
+    if (locked || over) return;
+    if (!bestKnown) {
+      const fen = chess.fen(), my = token;
+      stat.textContent = 'Finding a hint…';
+      try { bestKnown = await bestOf(fen); } catch (e) { bestKnown = null; }
+      if (my !== token || !alive || chess.fen() !== fen) return;
+      updateStat();
+      if (!bestKnown) { bubble(lesson.hint || 'Look for the move that improves your worst piece, or stops the opponent\'s main idea.'); return; }
+    }
     hintLevel++; hintsUsed++;
     const hh = makeHint(chess.fen(), bestKnown.uci, Math.min(3, hintLevel));
     board.setHint([hh.from, hintLevel >= 3 ? hh.to : null].filter(Boolean));
@@ -205,6 +243,17 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
     locked = false; board.setInteractive(true);
     bubble('Rewound — here is the engine\'s idea.');
     userMove({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+  }
+
+  /** Open the coach panel on the current game: ask why, try your own moves for either side, see the engine's line. */
+  let panel = null;
+  function askCoach(fen, uci, other) {
+    if (panel) { panel.close(); panel = null; }
+    // the game pauses while you explore (anything the engine was doing for the game is restarted afterwards)
+    token++; locked = true; board.setInteractive(false);
+    const moves = chess.history({ verbose: true });
+    panel = coachPanel({ ctx, board, host: after, startFen: start, moves, focusFen: fen || null, focusUci: uci || null, compareWith: other || null, side,
+      onClose: () => { panel = null; if (!alive) return; board.clearOverlays(); show(moves[moves.length - 1] || null, false); if (!over) nextTurn(); } });
   }
 
   function checkOver(afterEval) {
@@ -249,5 +298,5 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
   }
 
   if (mode === 'practice') setMode('practice'); else { reset(); watch(); }
-  return () => { if (stopPlay) stopPlay(); dropGame(); alive = false; token++; document.body.classList.remove('in-learn'); board.destroy(); };
+  return () => { if (panel) panel.close(); if (stopPlay) stopPlay(); dropGame(); alive = false; token++; document.body.classList.remove('in-learn'); board.destroy(); };
 }

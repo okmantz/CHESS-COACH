@@ -5,6 +5,9 @@
 // The screen uses the same board + coach-panel layout as every other learn player, so css/stable.css keeps the board
 // fixed: only the coach panel scrolls.
 import { Chess } from '../../vendor/chess.js';
+import { coachPanel } from '../coachpanel.js';
+import { withTimeout } from '../safeengine.js';
+import { freeCaptures } from '../moveidea.js';
 import * as store from '../store.js';
 import { h, icon } from '../ui.js';
 import { Board } from '../board.js';
@@ -56,6 +59,7 @@ export function repertoireDrill(root, ctx, opts = {}) {
   const results = [];          // {course, li, outcome}
   const retries = [];
   let leafLines = [];
+  let turnToken = 0, coach = null;
 
   const board = new Board(h('div'), { orientation: 'w', coords: settings.coords, legalDots: settings.legalDots, animate: settings.animations, autoQueen: true, interactive: true,
     canSelect: (sq) => !locked && !finished && chess.get(sq) && chess.get(sq).color === chess.turn(),
@@ -104,6 +108,7 @@ export function repertoireDrill(root, ctx, opts = {}) {
     ctrl.replaceChildren(
       h('button.btn', { onclick: () => hint() }, icon('bulb', 16), 'Hint'),
       h('button.btn', { onclick: () => reveal() }, icon('eye', 16), 'Show move'),
+      h('button.btn', { onclick: () => openCoach() }, icon('graduation', 16), 'Ask the coach'),
       h('button.btn', { onclick: () => skip() }, icon('right', 16), 'Skip'));
     advance();
   }
@@ -146,13 +151,13 @@ export function repertoireDrill(root, ctx, opts = {}) {
     return host;
   }
   async function explainMove(fen, san) {
-    const e = await ctx.engine();
+    const e = await withTimeout(ctx.engine(), 20000, 'Loading the engine');
     const mv = new Chess(fen).move(san);
     const uci = uciOf(mv);
     const color = fen.split(' ')[1];
-    const r = await e.go({ fen, depth: 15, movetime: 1800, multipv: 4 });
+    const r = await withTimeout(e.go({ fen, depth: 15, movetime: 1800, multipv: 4 }), 12000);
     let lines = r.lines.slice();
-    if (!lines.some((l) => l.pv[0] === uci)) { const x = await e.go({ fen, depth: 15, movetime: 1200, multipv: 1, searchmoves: [uci] }); if (x.lines[0]) lines.push(x.lines[0]); }
+    if (!lines.some((l) => l.pv[0] === uci)) { const x = await withTimeout(e.go({ fen, depth: 15, movetime: 1200, multipv: 1, searchmoves: [uci] }), 10000); if (x.lines[0]) lines.push(x.lines[0]); }
     lines.sort((a, b) => povWin(b.white, color) - povWin(a.white, color));
     const mine = lines.find((l) => l.pv[0] === uci);
     const w = whyMove({ fen, uci, pv: mine ? mine.pv : [uci], lines: normLines(lines, 5), idx: 0, rootColor: color, viewer: color });
@@ -174,12 +179,38 @@ export function repertoireDrill(root, ctx, opts = {}) {
       return;
     }
     locked = true; board.setInteractive(false);
+    const my = ++turnToken;
     setTimeout(() => {
-      if (!alive) return;
-      const c = oppChoice(); playSan(c.san); node = c;
-      if (c.note) bubble(`They play ${moveLabel(c)}: ${c.note}`);
+      if (!alive || my !== turnToken) return; // skipped to another line meanwhile
+      const c = oppChoice();
+      const fenBefore = chess.fen();
+      try { playSan(c.san); } catch (e) { console.warn(e); return complete(); }
+      node = c;
+      bubble(oppNote(c, fenBefore));
       advance();
     }, 420);
+  }
+
+  /** The opponent's book move, with a way to ask why: and if they left something hanging, why they did not take it. */
+  function oppNote(c, fenBefore) {
+    const uci = (() => { try { const m = new Chess(fenBefore).move(c.san); return m.from + m.to + (m.promotion || ''); } catch (e) { return null; } })();
+    const free = uci ? freeCaptures(fenBefore, { exclude: [uci] })[0] : null;
+    const ply = chess.history().length - 1;
+    return h('div', `They play ${moveLabel(c)}${c.note ? `: ${c.note}` : '.'}`,
+      h('div.row.tight.mt-s',
+        h('button.chip', { type: 'button', onclick: () => openCoach(ply) }, `Why ${c.san}?`),
+        free ? h('button.chip', { type: 'button', onclick: () => openCoach(ply, free.uci) }, `Why not ${free.san}?`) : null));
+  }
+  /** Explore the line so far with the coach (the drill waits and carries on where it was when the panel closes). */
+  function openCoach(ply = null, whyNotUci = null) {
+    if (!alive || !item) return;
+    if (coach) { coach.close(true); coach = null; }
+    const moves = chess.history({ verbose: true });
+    turnToken++; // a pending opponent reply or engine check waits until the panel closes
+    locked = true;
+    after.replaceChildren();
+    coach = coachPanel({ ctx, board, host: after, startFen: new Chess().fen(), moves, side: item.course.side, focusIndex: ply == null ? Math.max(0, moves.length - 1) : ply, whyNotUci, title: 'Ask about this line',
+      onClose: () => { coach = null; if (!alive) return; show(moves[moves.length - 1] || null, false); if (finished) { board.setInteractive(false); return; } locked = false; advance(); } });
   }
 
   async function userMove(m) {
@@ -204,8 +235,9 @@ export function repertoireDrill(root, ctx, opts = {}) {
     wrongHere++;
     const box = h('div', h('b', `${mv.san} is not your repertoire move.`), ' Checking it with the engine…');
     const b = h('div.say', box); say.prepend(b); revealBelow(b);
+    const myTurn = turnToken, myItem = item;
     const verdict = guided ? null : await engineVerdict(mv, want);
-    if (!alive) return false;
+    if (!alive || myTurn !== turnToken || myItem !== item) return false; // skipped meanwhile
     if (verdict && verdict.fine) { b.className = 'say'; } else { mistakes++; board.shake(); sfx('bad'); b.className = 'say bad'; }
     statLine();
     // drill training: the first miss does not give the answer away
@@ -223,10 +255,10 @@ export function repertoireDrill(root, ctx, opts = {}) {
   /** One search for both moves. "fine" = the move you played is sound too, so it costs you nothing, but the line still wants the course move. */
   async function engineVerdict(mv, want) {
     try {
-      const e = await ctx.engine(); if (!alive) return null;
+      const e = await withTimeout(ctx.engine(), 20000, 'Loading the engine'); if (!alive) return null;
       const base = chess.fen(); const after = new Chess(base); after.move(mv.san);
       if (!engineSafe(base) || !engineSafe(after.fen())) return null;
-      const j = await judgeMove(e, base, uciOf(mv), { depth: 13, movetime: 1400, verify: false });
+      const j = await withTimeout(judgeMove(e, base, uciOf(mv), { depth: 13, movetime: 1400, verify: false }), 10000);
       const ev = fmtEval(j.playedEval), bestSan = j.best ? sanOf(base, j.best) : null;
       const why = j.best ? positionalWhy(base, j.best) : '';
       if (j.loss <= 12) return { fine: true, nodes: [h('b', `${mv.san} is a sound move too (${ev}).`), ' It is not counted against you, but this line needs the repertoire move so you stay in your preparation.'] };
@@ -266,6 +298,8 @@ export function repertoireDrill(root, ctx, opts = {}) {
     userMove({ from: m.from, to: m.to, promotion: m.promotion });
   }
   function skip() {
+    turnToken++;
+    if (coach) { coach.close(true); coach = null; }
     if (finished) { qi++; return begin(); }
     results.push({ course: item.course, li: item.li, outcome: 'skipped' });
     qi++; begin();
@@ -340,6 +374,6 @@ export function repertoireDrill(root, ctx, opts = {}) {
     return () => { alive = false; board.destroy(); };
   }
   begin();
-  return () => { alive = false; board.destroy(); document.body.classList.remove('in-learn'); };
+  return () => { alive = false; if (coach) coach.close(true); board.destroy(); document.body.classList.remove('in-learn'); };
 }
 export { lineState };

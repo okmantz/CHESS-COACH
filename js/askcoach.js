@@ -12,6 +12,7 @@ import { whyShort, planFor } from './ideas.js';
 import { compareMoves, moveFacts, rivalsOf, dutyLine } from './explaindiff.js';
 import { replayPv } from './pvutil.js';
 import { checkSquare, engineSafe } from './chessutil.js';
+import { moveIdea, ideaSentences, pawnIdeas, freeCaptures, whyNotTake, whyNotTakeText } from './moveidea.js';
 
 const QUICK = { depth: 16, movetime: 1800 };
 const DEEP = { depth: 19, movetime: 3500 };
@@ -144,6 +145,10 @@ export function askCoach(o) {
       const note = diff != null && Math.abs(diff) < 25 ? 'about the same' : diff != null && diff > 0 ? `${(diff / 100).toFixed(1)} pawns better for you` : diff != null ? `${(-diff / 100).toFixed(1)} pawns worse for you` : '';
       return h('li', h('b', asan), note ? ` (${note})` : '', af && af.gains[0] ? ` — ${af.gains[0]}` : '', rep && diff != null && diff > 25 ? '' : '');
     });
+    const pi = pawnIdeas(fen, uci);
+    const pawnBox = pi.does.length || pi.costs.length ? h('div', h('b', 'What the pawn move is for'), ul([...pi.does.map((x) => 'It ' + x.replace(/^it /, '') + '.'), ...pi.costs.map((x) => 'The cost: ' + x + '.')])) : null;
+    const ideaBox = h('div', h('div.ac-wait', icon('cpu', 14), ' Checking what it stops and prepares…'));
+    const free = freeCaptures(fen, { exclude: [uci] });
     const rivals = rivalsOf(fen, uci);
     const rival = rivals[0];
     const rivalCmp = rival ? compareMoves(fen, uci, rival.uci) : null;
@@ -158,8 +163,40 @@ export function askCoach(o) {
       alts.length ? h('div', h('b', 'The other candidates'), h('ul', alts)) : null,
       rivalCmp && rival ? h('div', h('b', `Why not ${rival.san}?`), h('p', rivalCmp.rule), h('p', h('span.muted', `${rivalCmp.dutyA} ${rivalCmp.dutyB}`.trim())),
         h('div.ac-actions', h('button.btn.small', { type: 'button', onclick: () => compare(`${san} or ${rival.san}?`, fen, uci, rival.uci) }, icon('scale', 14), `Compare with ${rival.san}`))) : null,
+      pawnBox,
+      ideaBox,
+      free.length ? h('div.ac-actions', free.slice(0, 2).map((c) => h('button.btn.small', { type: 'button', onclick: () => whyNot(`Why not ${c.san}?`, fen, c.uci, uci) }, icon('search', 14), `Why not ${c.san}?`))) : null,
       h('div.ac-actions', mine ? lineBtn('See the line', fen, mine.pv) : null,
         best && !isTop ? lineBtn(`Engine prefers ${sanOf(fen, best.pv[0])}`, fen, best.pv) : null));
+    // what the move stops and prepares: two null-move searches (see js/moveidea.js), shown when they finish
+    try {
+      const e = await engine();
+      const idea = await moveIdea(e, fen, uci, { movetime: 900, depth: 14 });
+      if (!alive) return;
+      const said2 = ideaSentences(fen, uci, idea);
+      if (said2.length) ideaBox.replaceChildren(h('b', 'What it stops and prepares'), ul(said2), h('div.ac-actions',
+        idea.prevents ? h('button.btn.small', { type: 'button', onclick: () => preview(passFenOf(fen), [idea.prevents.uci], 0) }, icon('eye', 14), `Show ${idea.prevents.san}`) : null,
+        idea.reply ? h('button.btn.small', { type: 'button', onclick: () => preview(afterFen(fen, uci), [idea.reply.uci], 0) }, icon('eye', 14), `Their answer ${idea.reply.san}`) : null));
+      else ideaBox.remove();
+    } catch (e) { ideaBox.remove(); }
+  }
+  const passFenOf = (fen) => { const p = fen.split(' '); p[1] = p[1] === 'w' ? 'b' : 'w'; p[3] = '-'; return p.join(' '); };
+
+  /** "Why didn't they take on b2?": the capture and the move that was played, searched side by side, with the line that punishes the capture. */
+  async function whyNot(q, fen, capUci, playedUci) {
+    const color = fen.split(' ')[1];
+    const capSan = sanOf(fen, capUci);
+    const node = waiting(q, `Checking what happens after ${capSan}…`);
+    let r = null;
+    try { const e = await engine(); r = await whyNotTake(e, fen, capUci, playedUci, { depth: DEEP.depth - 3, movetime: DEEP.movetime }); } catch (e) { r = null; }
+    if (!alive) return;
+    if (!r) { replace(node, h('p', 'The engine is not available right now, so I cannot check that capture.')); return; }
+    replace(node,
+      h('h4', `Why not ${capSan}?`),
+      h('span.ac-verdict', { class: r.better === 'played' ? 'bad' : r.better === 'capture' ? 'warn' : 'good' }, r.better === 'played' ? 'Taking is worse' : r.better === 'capture' ? 'Taking was better' : 'Both fine'),
+      h('p', whyNotTakeText(r, sideName(color))),
+      r.steps && r.steps.length ? h('div', h('b', `The line after ${capSan}`), h('ol', r.steps.map((s1) => h('li', h('b', s1.san), s1.text ? ` — ${s1.text}` : '')))) : null,
+      h('div.ac-actions', lineBtn(`${capSan} line`, fen, r.capture.pv), r.played ? lineBtn(`${r.played.san} line`, fen, r.played.pv) : null));
   }
 
   function plans(q, fen) {
@@ -208,6 +245,14 @@ export function askCoach(o) {
         if (other) return await compare(text, fen, u, other.uci);
         return await whyMove(text, fen, u);
       }
+      // "why didn't they take the pawn?" / "isn't b2 free?": every capture that wins material here, against the move played
+      if (/\b(why (not|didn'?t|did ?n'?t|don'?t|wouldn'?t)\b.*\b(take|capture|grab|win)|free (pawn|piece|material)|hanging|for free|poisoned|isn'?t .* free)\b/i.test(text)) {
+        const played = book[0] ? book[0].uci : null;
+        const caps = freeCaptures(fen, { exclude: played ? [played] : [] });
+        if (caps.length) return await whyNot(text, fen, caps[0].uci, played);
+        push(text, h('p', `There is no capture here that wins material outright: every piece ${sideName(fen.split(' ')[1])} could take is defended well enough. Name a capture (for example "why not Bxb7?") and I will check it with the engine.`));
+        return;
+      }
       const t = parseTalk(text, fen);
       if (t.type === 'illegal') { push(text, h('p', `${t.token} is not a legal move in this position. Check the piece and the square, or tap one of the questions below.`)); return; }
       if (/\bwhy\b.*\b(this|that|the) move\b|\bwhy (did|do|are) (we|you|they|he|she|i)\b|\bwhat does (this|that) (move )?do\b|\bexplain\b/i.test(text) && book[0]) return await whyMove(text, fen, book[0].uci);
@@ -235,11 +280,13 @@ export function askCoach(o) {
       const rv = rivalsOf(b.fen, b.uci)[0];
       if (rv) items.push([`${san} or ${rv.san}?`, `why ${san} instead of ${rv.san}?`]);
     }
+    const at = fens[0];
+    if (at && book[0] && book[0].fen === at) { const fc = freeCaptures(at, { exclude: [book[0].uci] })[0]; if (fc) items.unshift([`Why not ${fc.san}?`, `why not take with ${fc.san}?`]); }
     items.push(['What is the plan?', 'what is the plan?'], ['What does he threaten?', 'what does he threaten?']);
     chips.replaceChildren(...items.slice(0, 5).map(([label, q]) => h('button.chip', { type: 'button', onclick: () => ask(q) }, label)));
     void fens;
   }
   refresh();
 
-  return { el, refresh, ask, destroy: () => { alive = false; restore(); } };
+  return { el, refresh, ask, restore, whyMove: (fen, uci, q = null) => whyMove(q, fen, uci), compare: (fen, a, b, q = null) => compare(q, fen, a, b), whyNot: (fen, cap, played, q = null) => whyNot(q, fen, cap, played), bestMove: (fen, q = null) => bestMove(q, fen), plans: (fen, q = null) => plans(q, fen), threats: (fen, q = null) => threats(q, fen), destroy: () => { alive = false; restore(); } };
 }

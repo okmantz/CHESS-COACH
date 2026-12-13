@@ -261,6 +261,8 @@ export default async function prepPage(view, ctx) {
       h('div.tp-items', opt.map(lessonRow)));
 
     return h('div',
+      h('a.card.click.think-hero', { href: '#/learn/middlegames/think?from=prep' },
+        h('div.row.nowrapr', h('div.course-icon', '🧠'), h('div.grow', h('b', 'Think it through'), h('div.xs.muted', 'Where you get stuck in the middlegame: practise the whole thinking routine on positions from your own games. Recommended before the drills.')), icon('right', 16))),
       h('h3.tp-h', '1. Tactical and strategic drills'),
       h('div.small.muted.mb', 'These positions start where your opening lines end: threats, safety checks, best moves, plans and king attacks.'),
       ...drills,

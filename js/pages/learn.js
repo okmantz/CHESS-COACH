@@ -14,6 +14,7 @@ import { openingHub } from '../learn/openinghub.js';
 import { FASTTRACK, fastTrackById } from '../data/fasttrack.js';
 import { MASTERCLASS, MASTER_PARTS, masterById } from '../data/masterclass.js';
 import { gym } from '../learn/gym.js';
+import { thinker, thinkSummary } from '../learn/thinker.js';
 import { drillGrid } from '../learn/drillgrid.js';
 import { guidedLesson, lessonDone } from '../learn/guided.js';
 import { lessonPlayer } from '../learn/lesson.js';
@@ -86,6 +87,11 @@ export default async function learnPage(view, ctx) {
     root.append(learnNav('endgames'), endgameList()); return;
   }
   if (track === 'middlegames') {
+    if (id === 'think') {
+      const fromPrep = ctx.query.from === 'prep';
+      teardown = thinker(root, ctx, { back: fromPrep ? () => ctx.navigate('#/prep/middlegame') : toHub('middlegames') });
+      return () => teardown();
+    }
     if (id === 'gym') {
       // ?c=italian,sicilian practises positions from those openings' Key lines; &from=prep reports back to Tournament prep
       const courses = (ctx.query.c || '').split(',').map((x) => courseById(x)).filter(Boolean);
@@ -281,6 +287,13 @@ export default async function learnPage(view, ctx) {
   function fold(title, note, open, ...body) {
     return h('details.fold', { open }, h('summary', h('b', title), h('span.xs.muted', note), icon('right', 16)), ...body);
   }
+  function thinkCard(href = '#/learn/middlegames/think') {
+    const t = thinkSummary(store.get());
+    return h('a.card.click.think-hero', { href },
+      h('div.row.nowrapr', h('div.course-icon', '🧠'), h('div.grow', h('b', 'Think it through'),
+        h('div.xs.muted', 'When there is no tactic: threat check, read the position, choose a plan, name your candidates, then pick. Positions come from your own games first, and each step is scored so you see where your thinking breaks down.'),
+        t ? h('div.xs.mt-s', h('span.tag', t.text)) : null), icon('right', 16)));
+  }
   function middlegameList() {
     const ftDone = FASTTRACK.filter((l) => done('middlegames', l.id)).length;
     const nextFt = FASTTRACK.find((l) => !done('middlegames', l.id));
@@ -289,6 +302,7 @@ export default async function learnPage(view, ctx) {
     return h('div', crumb('Middlegames', `${FASTTRACK.length} fast-track · ${MASTERCLASS.length} masterclass · ${MIDDLEGAMES.length} scenarios`, frac(MIDDLEGAMES.concat(FASTTRACK, MASTERCLASS), 'middlegames')),
       h('div.card.mg-hero', h('div.eyebrow', 'Fast-Track + Masterclass'), h('h3.m0', 'Fix your middlegame — then master it'), h('p.muted.small', 'Start with one routine: what changed, worst piece, pawn-structure plan. Then the Masterclass: breaks, outposts, prophylaxis, the IQP, the Greek Gift, and how Morphy, Fischer, Kasparov, Carlsen, Tal and Nakamura actually play the middlegame.'),
         h('div.row', nextFt ? h('a.btn.primary', { href: `#/learn/middlegames/${nextFt.id}` }, ftDone ? `Continue: ${nextFt.name}` : 'Start lesson 1') : h('a.btn.primary', { href: '#/learn/middlegames/gym' }, 'Train in the Gym'), h('span.small.muted', `${ftDone}/${FASTTRACK.length} lessons`))),
+      thinkCard(),
       academyBlock(1),
       fold('1. Fast-Track lessons', `${ftDone}/${FASTTRACK.length} done`, ftDone < FASTTRACK.length, h('div.grid.g2.mb', FASTTRACK.map((l, i) => row(l, `#/learn/middlegames/${l.id}`, `${i + 1}`)))),
       fold('2. Masterclass: think like the greats', `${MASTERCLASS.length} lessons`, false, h('div.small.muted.mb', 'Kasparov, Fischer, Morphy, Tal, Carlsen and Nakamura, one idea each, on real positions with the attacker/defender meter.'),

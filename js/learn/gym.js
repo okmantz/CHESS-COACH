@@ -21,6 +21,8 @@ import { TRAINBANK } from '../data/trainbank.js';
 import { makeRound } from './safecheck.js';
 import { continuePlay } from './continueplay.js';
 import { recordMiss, result, noteTraining } from '../adapt.js';
+import { withTimeout } from '../safeengine.js';
+import { coachPanel } from '../coachpanel.js';
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const shuffle = (a) => a.map((x) => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map((x) => x[1]);
@@ -132,17 +134,18 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
 
   async function newRound() {
     const my = ++token;
+    if (coach) { const c = coach; coach = null; c.close(true); }
     endPlay();
     locked = true; board.setInteractive(false); board.setSquareMode(null); board.clearOverlays();
     panel.replaceChildren(h('div.row', h('span.spinner'), h('span.muted', 'Playing past your opening to a fresh middlegame…')));
-    actions.replaceChildren();
+    waitingBar();
     const base = counts ? counts() : {};
     const list = own || OPENINGS.filter((c) => c.id !== 'principles');
     const seen = (c) => (base[c.id] || 0) + (local[c.id] || 0);
     const least = Math.min(...list.map(seen));
     const c = pick(list.filter((x) => seen(x) === least));
     let engine = null;
-    try { engine = await ctx.engine(); } catch (e) { /* theory positions only */ }
+    try { engine = await withTimeout(ctx.engine(), 20000, 'Loading the engine'); } catch (e) { /* theory positions only */ }
     let next = null, fit = null;
     try {
       // tactics need a position with one clearly right forcing answer: those come from the verified bank
@@ -153,7 +156,10 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
         if (x) { next = { fen: x.f, color: x.f.split(' ')[1], courseId: c.id, source: x.o ? `${c.name}: past the opening` : 'From a grandmaster game', item: x }; fit = { tactic: {} }; }
       }
       for (let tries = 0; tries < 4 && !next; tries++) {
-        const p = await gymPosition(engine, c, only === 'threat' || only === 'attack' ? { extra: 4 + tries * 2 } : {});
+        let p = null;
+        try { p = await withTimeout(gymPosition(engine, c, only === 'threat' || only === 'attack' ? { extra: 4 + tries * 2 } : {}), 20000, 'Building a position'); }
+        catch (e) { console.warn(e); engine = null; p = await gymPosition(null, c); }
+        if (!alive || my !== token) return;
         if (!p) continue;
         const f = drillsFor(p);
         if (!engine) { delete f.safe; delete f.best; }
@@ -180,6 +186,11 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
     return list.length ? h('details.gym-ideas', h('summary', `Your plans in the ${course() ? course().name : 'opening'}`), h('ul', list.map((t) => h('li', t)))) : null;
   }
   const show = (...kids) => { panel.replaceChildren(...kids.filter(Boolean)); panel.parentElement.scrollTop = 0; };
+  /** While the engine works, the way forward stays on screen: skip to another position, or continue the prep once the goal is met. */
+  function waitingBar() {
+    const reached = !!(goal && onContinue && played >= goal);
+    bar(btn('Skip', newRound, '.grow', 'right'), reached ? btn('Continue your prep', () => { alive = false; document.body.classList.remove('in-learn'); onContinue(); }, '.primary') : null);
+  }
 
   function ask() {
     locked = false;
@@ -243,13 +254,13 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
   async function askSafe() {
     const my = token;
     show(h('div.row', h('span.spinner'), h('span.muted', 'Picking a candidate move to test…')));
-    actions.replaceChildren();
+    waitingBar();
     locked = true;
     let r = null;
     try {
-      const engine = await ctx.engine();
+      const engine = await withTimeout(ctx.engine(), 20000, 'Loading the engine');
       const first = Math.random() < 0.5 ? 'blunder' : 'safe';
-      r = (await makeRound(engine, pos.fen, first)) || (await makeRound(engine, pos.fen, first === 'safe' ? 'blunder' : 'safe'));
+      r = await withTimeout((async () => (await makeRound(engine, pos.fen, first)) || (await makeRound(engine, pos.fen, first === 'safe' ? 'blunder' : 'safe')))(), 25000, 'Picking a move');
     } catch (e) { console.warn(e); }
     if (!alive || my !== token) return;
     if (!r) { drill = 'best'; return ask(); }
@@ -266,17 +277,17 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
     let uci = null, san = null;
     if (m) { const mv = chess.move({ from: m.from, to: m.to, promotion: m.promotion || 'q' }); uci = uciOf(mv); san = mv.san; board.setPosition(chess.fen(), { lastMove: { from: m.from, to: m.to }, check: checkSquare(chess) }); }
     show(h('div.row', h('span.spinner'), h('span.muted', 'The coach is checking…')));
-    actions.replaceChildren();
+    waitingBar();
     const item = pos.item;
     let j = null;
     try {
-      const engine = await ctx.engine();
-      if (uci) j = await judgeMove(engine, fen, uci, { depth: 14, movetime: 1800 });
-      else { const r = await engine.go({ fen, depth: 14, multipv: 1 }); j = { best: r.bestmove, bestPv: r.lines[0]?.pv, lines: r.lines, loss: 100 }; }
+      const engine = await withTimeout(ctx.engine(), 20000, 'Loading the engine');
+      if (uci) j = await withTimeout(judgeMove(engine, fen, uci, { depth: 14, movetime: 1800, verify: false }), 15000);
+      else { const r = await withTimeout(engine.go({ fen, depth: 14, movetime: 1800, multipv: 1 }), 12000); j = { best: r.bestmove, bestPv: r.lines[0]?.pv, lines: r.lines, loss: 100 }; }
     } catch (e) { /* engine unavailable */ }
     if (!alive || my !== token) return;
     const best = item ? item.b : j ? j.best : uci;
-    const right = !!uci && (uci === best || (item ? (item.a || []).includes(uci) || (!!j && j.loss <= 3) : !j || j.loss <= 6));
+    const right = !!uci && (!!j || !!item) && (uci === best || (item ? (item.a || []).includes(uci) || (!!j && j.loss <= 3) : !j || j.loss <= 6));
     let why = null;
     if (best) {
       try {
@@ -286,7 +297,8 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
       } catch (e) { /* words only */ }
     }
     const bestSan = best ? sanOf(fen, best) : '';
-    const msg = !uci ? `The move was ${bestSan}.`
+    const msg = !j && !item ? (uci ? `I could not check ${san} with the engine just now. Press Ask the coach to look at it again, or go to the next drill.` : 'The engine is not available right now, so I cannot show the best move. Try the next drill.')
+      : !uci ? `The move was ${bestSan}.`
       : right ? (uci === best ? `${san} is the engine's choice.` : `${san} is a good move. The engine slightly prefers ${bestSan}.`)
         : `${san} is not it. ${punishment(fen, uci, j)} The move was ${bestSan}.`;
     chess = new Chess(fen); board.setPosition(fen, { check: checkSquare(chess) });
@@ -309,15 +321,28 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
     show(h('div.gym-fb', { class: ok ? 'ok' : 'no' }, h('b', ok ? `✓ ${streak > 1 ? `${streak} in a row. ` : ''}` : '✗ '), text), extra, ideasBlock());
     tag.textContent = goal && onContinue ? `${Math.min(played, goal)}/${goal}` : `${played} done`;
     const reached = !!(goal && onContinue && played >= goal);
-    if (reached) bar(btn('One more', newRound), btn('Continue your prep', () => { alive = false; document.body.classList.remove('in-learn'); onContinue(); }, '.primary.grow', 'right'));
-    else bar(btn('Next drill', newRound, '.primary.grow', 'right'));
+    const askBtn = btn('Ask the coach', () => openCoach(), '', 'graduation');
+    if (reached) bar(btn('One more', newRound), askBtn, btn('Continue your prep', () => { alive = false; document.body.classList.remove('in-learn'); onContinue(); }, '.primary.grow', 'right'));
+    else bar(askBtn, btn('Next drill', newRound, '.primary.grow', 'right'));
     // the position stays live: carry on playing it against the computer
     startPlay();
     const host = panel.parentElement; host.scrollTop = 0; setTimeout(() => { if (alive) host.scrollTop = 0; }, 350);
   }
 
+  /** Explore this position with the coach: why the best move, what it stops and prepares, and any move you want to try, for either side. */
+  let coach = null;
+  function openCoach() {
+    if (!pos) return;
+    if (coach) { coach.close(); coach = null; }
+    endPlay();
+    const fen = pos.fen;
+    chess = new Chess(fen); board.setSquareMode(null); board.clearOverlays(); board.setPosition(fen, { check: checkSquare(chess) });
+    coach = coachPanel({ ctx, board, host: playHost, startFen: fen, moves: [], side: pos.color, title: 'Explore this position',
+      onClose: () => { coach = null; if (alive) startPlay(); } });
+  }
+
   newRound();
-  return () => { alive = false; endPlay(); board.destroy(); document.body.classList.remove('in-learn'); };
+  return () => { alive = false; if (coach) coach.close(true); endPlay(); board.destroy(); document.body.classList.remove('in-learn'); };
 }
 
 // plausible-but-wrong answers; each lists the plan ids it would be right for, so a distractor is never accidentally correct

@@ -152,7 +152,10 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
   const btnShow = h('button.btn', { onclick: () => showAnswer() }, icon('eye', 16), 'Show me');
   const btnCheck = h('button.btn.primary', { onclick: () => checkSquares() }, icon('check', 16), 'Check');
   const btnReset = h('button.btn', { onclick: () => resetSandbox() }, icon('repeat', 16), 'Reset');
-  const btnNext = h('button.btn.primary.grow', { onclick: () => go(idx + 1) }, 'Continue', icon('right', 18));
+  // Continue is never a dead end: on a step you have not solved it reads "Skip step" and moves on (counted as missed)
+  let finished = false;
+  const btnNext = h('button.btn.primary.grow', { onclick: () => { if (finished) return; if (!stepDone()) missedSteps++; go(idx + 1); } }, 'Continue', icon('right', 18));
+  const stepDone = () => solved.has(idx) || steps[idx].t === 'say' || steps[idx].t === 'sandbox';
   const tools = h('div.row');
   const playRow = h('div.row.tight.mt-s');
   const dots = h('div.step-dots');
@@ -171,8 +174,10 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
     dots.replaceChildren(...steps.map((s, i) => h('i', { class: (i === idx ? 'on ' : '') + (solved.has(i) ? 'done' : ''), onclick: () => { if (solved.has(i) || i <= idx) go(i); } })));
     btnBack.disabled = idx === 0;
     const last = idx >= steps.length - 1;
-    btnNext.replaceChildren(last ? 'Finish lesson' : 'Continue', icon(last ? 'check' : 'right', 18));
-    btnNext.disabled = !(solved.has(idx) || steps[idx].t === 'say' || steps[idx].t === 'sandbox');
+    const done = stepDone();
+    btnNext.replaceChildren(!done ? 'Skip step' : last ? 'Finish lesson' : 'Continue', icon(last && done ? 'check' : 'right', 18));
+    btnNext.classList.toggle('primary', done);
+    btnNext.disabled = finished;
   }
 
   function say(text, kind = '') { feedback.replaceChildren(h('div.say', { class: kind }, ...(typeof text === 'string' ? rich(text) : [text]))); revealBelow(feedback); }
@@ -192,6 +197,7 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
   function go(i) {
     if (i < 0) return;
     if (i >= steps.length) return finish();
+    finished = false;
     clearTimers(); clearAfter(); stepToken++;
     // put the lesson's own position back if you were moving pieces around
     if (restoreFen) { chess = new Chess(restoreFen); board.setPosition(chess.fen(), { animate: false, check: checkSquare(chess) }); restoreFen = null; }
@@ -501,8 +507,8 @@ export function lessonPlayer(root, ctx, { track, lesson, back, backLabel = 'Lear
         h('button.btn', { onclick: () => go(0) }, icon('repeat', 16), 'Review lesson'),
         playButton(),
         h('button.btn.ghost', { onclick: () => { alive = false; back(); } }, `Back to ${backLabel}`))));
-    btnNext.disabled = true; btnBack.disabled = false;
-    steps.forEach((_, i) => solved.add(i)); updateChrome();
+    btnBack.disabled = false;
+    steps.forEach((_, i) => solved.add(i)); finished = true; updateChrome();
   }
 
   // pick up where the learner left off (a finished lesson always starts again from the top)

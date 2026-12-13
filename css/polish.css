@@ -174,3 +174,25 @@ button.chip.on { background: var(--gold-soft); border-color: var(--gold-line); c
 .sh-mark { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-content: center; background: var(--surface-3); color: var(--muted); font-weight: 800; font-size: .8rem; }
 .sh-mark.ok { background: var(--good); color: #fff; }
 @media (max-width: 760px) { .tp-runs { grid-template-columns: 1fr; } }
+
+/* Coach panel: step through the game or line, ask why, try your own (or their) moves */
+.coach-panel { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.coach-panel .cp-nav { align-items: center; flex-wrap: nowrap; }
+.coach-panel .cp-nav .cp-pos { flex: 1; min-width: 0; text-align: center; }
+.coach-panel .cp-pos { font-weight: 600; font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.coach-panel .askcoach-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.say .chip { font-size: 0.82rem; }
+
+/* Think it through (middlegame thinking trainer) */
+.think-hero { margin-bottom: 14px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border-soft)); }
+.td-prep.td-think { border-width: 1px; background: var(--surface); }
+.td-prep.td-think .td-prep-ic { color: var(--accent); }
+.think-scan { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.think-scan > .xs { grid-column: 1 / -1; }
+.think-plans { display: grid; gap: 8px; margin-top: 8px; }
+.think-plan { text-align: left; padding: 10px 12px; font: inherit; color: var(--text); cursor: pointer; }
+.think-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0 10px; }
+.think-step { font-size: 0.9rem; }
+ul.plain { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 4px; }
+button.linkish { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+@media (max-width: 520px) { .think-scan { grid-template-columns: 1fr; } }

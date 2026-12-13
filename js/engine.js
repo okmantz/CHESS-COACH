@@ -24,6 +24,9 @@ export class Engine {
     this.name = 'Stockfish';
     this._lastOptions = {};
     this.hash = 64;
+    // watchdog: every search gets a time budget; a worker that never answers is declared dead so callers can recover
+    this.watchdog = false;
+    this._epoch = 0;
   }
 
   static browser(path = 'engine/stockfish-19-lite-single.js') {
@@ -37,6 +40,7 @@ export class Engine {
     worker.onerror = (e) => { console.error('Engine worker error', e); t.onerror && t.onerror(e); };
     const eng = new Engine(t);
     eng.hash = browserHash();
+    eng.watchdog = true;
     t.onerror = (e) => eng._fail(e);
     return eng;
   }
@@ -73,11 +77,39 @@ export class Engine {
     }
   }
 
-  _wait(token) {
+  _wait(token, ms) {
     return new Promise((resolve, reject) => {
       if (this.failed) return reject(this.failed);
-      this._waiters.push({ token, resolve, reject });
+      const w = { token, resolve, reject };
+      if (this.watchdog) {
+        const limit = ms || (this.ready ? 10000 : 30000);
+        const timer = setTimeout(() => this._dead(`no "${token}" after ${limit} ms`), limit);
+        w.resolve = (v) => { clearTimeout(timer); resolve(v); };
+        w.reject = (e) => { clearTimeout(timer); reject(e); };
+      }
+      this._waiters.push(w);
     });
+  }
+
+  /** The worker stopped answering: reject everything that waits on it and shut it down, so a fresh one can be made. */
+  _dead(why) {
+    if (this.failed) return;
+    this._fail({ message: why });
+    this.terminate();
+  }
+
+  /** Time budget for one search before it is told to stop (it then still returns its best move so far). */
+  static budget({ depth, movetime, nodes } = {}) {
+    if (movetime) return movetime + 4000;
+    if (nodes) return 15000;
+    const d = depth || 12;
+    return 8000 + Math.max(0, d - 10) * 2500;
+  }
+
+  /** Drop every search that is queued but has not started yet (used when the user leaves a page). */
+  abandonQueued() {
+    this._epoch++;
+    if (this._search) this.t.post('stop');
   }
 
   async init() {
@@ -113,7 +145,10 @@ export class Engine {
    *          side-to-move's perspective (raw UCI) AND normalised to White in `.white` ({cp,mate}).
    */
   go({ fen, depth, movetime, nodes, multipv = 1, options = {}, onInfo, searchmoves } = {}) {
+    const epoch = this._epoch;
     const run = async () => {
+      if (this.failed) throw this.failed;
+      if (epoch !== this._epoch) throw new Error('Search dropped: the page changed');
       await this.init();
       await this.setOptions({ MultiPV: multipv, UCI_LimitStrength: 'false', 'Skill Level': 20, ...options });
       this.t.post(`position fen ${fen}`);
@@ -124,14 +159,19 @@ export class Engine {
       if (nodes) cmd += ` nodes ${nodes}`;
       if (searchmoves && searchmoves.length) cmd += ` searchmoves ${searchmoves.join(' ')}`;
       if (cmd === 'go') cmd = 'go depth 12';
-      let guard = null;
+      let guard = null, deadline = null;
       const res = await new Promise((resolve, reject) => {
         this._search = { resolve, reject, lines: {}, onInfo };
-        // a stuck search must never block the queue: force a bestmove shortly after the time budget
-        if (movetime) guard = setTimeout(() => this.t.post('stop'), movetime + 4000);
+        // a stuck search must never block the queue: force a bestmove shortly after the time budget,
+        // and if even 'stop' gets no answer, the worker is dead (callers get an error instead of waiting forever)
+        if (movetime || this.watchdog) {
+          guard = setTimeout(() => {
+            this.t.post('stop');
+            if (this.watchdog) deadline = setTimeout(() => this._dead('search did not stop'), 5000);
+          }, Engine.budget({ depth, movetime, nodes }));
+        }
         this.t.post(cmd);
-      });
-      if (guard) clearTimeout(guard);
+      }).finally(() => { if (guard) clearTimeout(guard); if (deadline) clearTimeout(deadline); });
       for (const l of res.lines) l.white = l.mate != null ? { mate: turn === 'w' ? l.mate : -l.mate } : { cp: turn === 'w' ? l.cp : -l.cp };
       res.turn = turn;
       return res;

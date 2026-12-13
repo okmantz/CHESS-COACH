@@ -5,7 +5,7 @@ import { rankOf } from './rating.js';
 import { setSoundEnabled } from './sound.js';
 import { applySkins, ACCENTS } from './skins.js';
 import { avatarPicker } from './avatars.js';
-import { getEngine, stopEngine } from './engine-host.js';
+import { getEngine, stopEngine, abandonEngineWork } from './engine-host.js';
 
 // Five places. Everything else is reached from inside one of them.
 const NAV = [
@@ -111,6 +111,7 @@ async function route() {
   if (cleanup) { try { cleanup(); } catch (e) { console.warn(e); } cleanup = null; }
   document.body.classList.remove('in-game', 'in-review', 'in-learn');
   stopEngine();
+  abandonEngineWork();
   const view = $('#view');
   view.replaceChildren(h('div.page', h('div.row', { style: { justifyContent: 'center', padding: '60px 0' } }, h('div.spin'))));
   setActive(page);

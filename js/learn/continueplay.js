@@ -14,6 +14,7 @@ import { play as sfx, playForMove } from '../sound.js';
 import { revealBelow } from '../playout.js';
 import { createRecorder, resultOf } from '../gamelog.js';
 import { recordMiss } from '../adapt.js';
+import { withTimeout, fallbackMove } from '../safeengine.js';
 
 /**
  * Take over `board` and play on from `fen`.
@@ -71,20 +72,31 @@ export function continuePlay({ ctx, board, fen, side, host, onExit = null, intro
       return;
     }
     locked = true; board.setInteractive(false); stat.textContent = 'They are thinking…';
+    let uci = null, simple = false;
     try {
-      const engine = await ctx.engine();
-      let uci;
-      if (strong) uci = (await engine.go({ fen: chess.fen(), depth: 14, movetime: 1200 })).bestmove;
-      else uci = (await botMove(engine, chess.fen(), currentRung())).uci;
-      if (!alive || my !== token || !uci) return;
+      const engine = await withTimeout(ctx.engine(), 20000, 'Loading the engine');
+      if (strong) uci = (await withTimeout(engine.go({ fen: chess.fen(), depth: 14, movetime: 1200 }), 12000)).bestmove;
+      else uci = (await withTimeout(botMove(engine, chess.fen(), currentRung()), 15000)).uci;
+    } catch (e) { console.warn(e); }
+    if (!alive || my !== token) return;
+    // the engine failed or timed out: answer with a simple sensible move so the board never stays locked
+    if (!uci) { uci = fallbackMove(chess.fen()); simple = true; }
+    if (!uci) { over(); return; }
+    try {
       const before = chess.fen();
       const mv = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
       sans.push(mv.san); glog.sync(sans);
       playForMove(mv, chess.inCheck()); show(mv);
       const ins = moveInsight(before, uci);
-      say(h('div', h('b', `They play ${mv.san}. `), narrateInsight(ins, { max: 1, mine: false }).join(' ')));
-      turn();
-    } catch (e) { stat.textContent = 'The engine is not available.'; }
+      say(h('div', h('b', `They play ${mv.san}. `), narrateInsight(ins, { max: 1, mine: false }).join(' '), simple ? h('div.small.muted', 'The engine is slow right now, so this was a simple move.') : null));
+    } catch (e) {
+      console.warn(e);
+      const fb = fallbackMove(chess.fen());
+      if (!fb) return;
+      const mv = chess.move({ from: fb.slice(0, 2), to: fb.slice(2, 4), promotion: fb[4] });
+      sans.push(mv.san); glog.sync(sans); show(mv);
+    }
+    turn();
   }
   async function userMove(m) {
     if (locked || chess.turn() !== side) return false;
@@ -95,9 +107,9 @@ export function continuePlay({ ctx, board, fen, side, host, onExit = null, intro
     const my = token;
     stat.textContent = 'Checking your move…';
     try {
-      const engine = await ctx.engine();
+      const engine = await withTimeout(ctx.engine(), 20000, 'Loading the engine');
       if (!chess.isGameOver() && engineSafe(before)) {
-        const j = await judgeMove(engine, before, uciOf(mv), { depth: 14, movetime: 1500, verify: false });
+        const j = await withTimeout(judgeMove(engine, before, uciOf(mv), { depth: 14, movetime: 1500, verify: false }), 12000);
         if (!alive || my !== token) return true;
         const ins = moveInsight(before, uciOf(mv));
         const good = j.loss <= 5;
@@ -127,9 +139,10 @@ export function continuePlay({ ctx, board, fen, side, host, onExit = null, intro
   async function showBest() {
     if (locked || chess.turn() !== side) return;
     const position = chess.fen(), my = token;
+    stat.textContent = 'Looking for the best move…';
     try {
-      const engine = await ctx.engine();
-      const r = await searchPosition(engine, position, { depth: 15, movetime: 1800, multipv: 1 });
+      const engine = await withTimeout(ctx.engine(), 20000, 'Loading the engine');
+      const r = await withTimeout(searchPosition(engine, position, { depth: 15, movetime: 1800, multipv: 1 }), 12000);
       if (!alive || my !== token || !r.best) return;
       board.setArrows([{ from: r.best.slice(0, 2), to: r.best.slice(2, 4), color: '#5fc88f', opacity: 0.9 }]);
       explainAt(position, r.best);
