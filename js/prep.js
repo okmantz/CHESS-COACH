@@ -150,9 +150,9 @@ export const ENDGAME_KEY = [
 
 /* ---------------------------------------------------------------- run sizes */
 export const MODES = {
-  warmup: { id: 'warmup', label: 'Warm-up', min: 10, lines: 2, reps: 1, gym: 1, puzzles: 3, lessons: 0, endgames: 2, blurb: 'The essentials before a game or when you are short of time.' },
-  quick: { id: 'quick', label: 'Quick', min: 25, lines: 6, reps: 2, gym: 2, puzzles: 6, lessons: 1, endgames: 5, blurb: 'A solid pass over everything: the weekly routine.' },
-  full: { id: 'full', label: 'Full', min: 45, lines: 9, reps: 3, gym: 3, puzzles: 10, lessons: 3, endgames: ENDGAME_KEY.length, blurb: 'Nine Key lines, deeper drills, every endgame.' },
+  warmup: { id: 'warmup', label: 'Warm-up', min: 10, lines: 2, reps: 1, gym: 1, think: 1, puzzles: 3, lessons: 0, endgames: 2, blurb: 'The essentials before a game or when you are short of time.' },
+  quick: { id: 'quick', label: 'Quick', min: 25, lines: 6, reps: 2, gym: 2, think: 2, puzzles: 6, lessons: 1, endgames: 5, blurb: 'A solid pass over everything: the weekly routine.' },
+  full: { id: 'full', label: 'Full', min: 45, lines: 9, reps: 3, gym: 3, think: 3, puzzles: 10, lessons: 3, endgames: ENDGAME_KEY.length, blurb: 'Nine Key lines, deeper drills, every endgame.' },
 };
 export const STAGES = ['open', 'mid', 'end'];
 export const STAGE_INFO = {
@@ -301,6 +301,11 @@ export function recordGym(courseId, score = 0) {
     x.rounds++; if (score >= 3) x.perfect++; x.last = Date.now();
   });
 }
+/** One position of "Think it through" finished during today's prep. */
+export function recordThink() {
+  ensureSession();
+  upd((p) => { p.session.think = (p.session.think || 0) + 1; });
+}
 /** Called when a run (or the day's practice) is finished: remember it so the schedule can tell you when to come back. */
 export function finishSession() {
   upd((p) => { const d = ymd(); p.log[d] = (p.log[d] || 0) + 1; p.sessions = (p.sessions || 0) + 1; p.last = Date.now(); if (p.session) { p.session.run = false; p.session.finished = Date.now(); } });
@@ -356,6 +361,9 @@ export function stageItems(stage, mode = currentMode(), list = tournamentList())
       }
     }
   } else if (stage === 'mid') {
+    // first the thinking routine itself (where you get stuck), then drills, tactics and lessons
+    const thought = (ss && ss.think) || 0, needT = cfg.think || 1;
+    push({ id: 'think', group: 'thinking', label: `Think it through: ${needT} position${needT === 1 ? '' : 's'}`, sub: 'Threat check, plan, candidates, choice: the routine for positions with no tactic, on positions from your own games first.', need: needT, have: thought, required: true, auto: thought >= needT, href: '#/learn/middlegames/think?from=prep' });
     const have = (ss && ss.gym) || {};
     for (const c of list) {
       const n = have[c.id] || 0;
@@ -425,6 +433,8 @@ export function flowSteps(stage, mode = currentMode(), list = tournamentList()) 
     const href = drillHref([...new Set(use.map((i) => i.course.id))], use.map((i) => i.key), cfg.reps);
     if (href) steps.push({ id: 'open', label: 'Drill your Key lines', sub: `${plural(use.length, 'line')}, ${cfg.reps} time${cfg.reps === 1 ? '' : 's'} each`, href: href + '&flow=1', checked: !left.length });
   } else if (stage === 'mid') {
+    const think = items.find((i) => i.id === 'think');
+    if (think) steps.push({ id: 'think', label: 'Think it through', sub: plural(Math.max(1, think.need - Math.min(think.have, think.need)), 'position'), href: `#/learn/middlegames/think?goal=${Math.max(1, think.need - Math.min(think.have, think.need))}${FLOW}`, checked: think.checked });
     const gymItems = items.filter((i) => i.group === 'positions');
     if (gymItems.length) {
       const left = gymItems.filter((i) => !i.checked);
@@ -457,7 +467,7 @@ export function stageContents(stage, mode, list) {
   const c = MODES[mode] || MODES.quick;
   const n = list.length;
   if (stage === 'open') return `${plural(Math.min(c.lines, 5 * n), 'Key line')}, ${c.reps} time${c.reps === 1 ? '' : 's'} each`;
-  if (stage === 'mid') return [plural(c.gym * n, 'middlegame drill'), plural(c.puzzles, 'tactic'), c.lessons ? plural(c.lessons, 'lesson') : null].filter(Boolean).join(' · ');
+  if (stage === 'mid') return [plural(c.think || 1, 'thinking position'), plural(c.gym * n, 'middlegame drill'), plural(c.puzzles, 'tactic'), c.lessons ? plural(c.lessons, 'lesson') : null].filter(Boolean).join(' · ');
   return plural(c.endgames, 'endgame');
 }
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
