@@ -279,6 +279,12 @@ function pawnBreaks(map, color, att) {
   return out;
 }
 
+/** The pawn breaks `color` has: pawn pushes that attack an enemy pawn, with whether the push square is safe. */
+export function pawnBreaksFor(fenOrAnalysis, color) {
+  const A = typeof fenOrAnalysis === 'string' ? analyzePosition(fenOrAnalysis) : fenOrAnalysis;
+  return pawnBreaks(A.map, color, A.att);
+}
+
 /* ------------------------------------------------------------------ the plan finder */
 
 const squareFlash = (arr) => [...new Set(arr)].filter((s) => /^[a-h][1-8]$/.test(s));
