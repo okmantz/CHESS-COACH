@@ -260,15 +260,19 @@ export default async function prepPage(view, ctx) {
       opt.length ? h('div.small.muted.mt', req.length ? 'More for your openings (optional)' : 'For your openings') : null,
       h('div.tp-items', opt.map(lessonRow)));
 
+    const think = st.items.find((i) => i.id === 'think');
+    const thinkBlock = think ? h('div.card.tp-group.think-hero',
+      h('div.tp-item' + (think.checked ? '.done' : ''), checkBtn(think),
+        h('div.grow', h('b', 'Think it through'), h('div.xs.muted', `${Math.min(think.have, think.need)}/${think.need} today. Where you get stuck: threat check, plan, candidates, choice, on positions from your own games first.`)),
+        h('a.btn.small.primary', { href: think.href }, icon('target', 14), think.checked ? 'More' : 'Start'))) : null;
     return h('div',
-      h('a.card.click.think-hero', { href: '#/learn/middlegames/think?from=prep' },
-        h('div.row.nowrapr', h('div.course-icon', '🧠'), h('div.grow', h('b', 'Think it through'), h('div.xs.muted', 'Where you get stuck in the middlegame: practise the whole thinking routine on positions from your own games. Recommended before the drills.')), icon('right', 16))),
-      h('h3.tp-h', '1. Tactical and strategic drills'),
+      h('h3.tp-h', '1. Think it through'), thinkBlock,
+      h('h3.tp-h', '2. Tactical and strategic drills'),
       h('div.small.muted.mb', 'These positions start where your opening lines end: threats, safety checks, best moves, plans and king attacks.'),
       ...drills,
       allGym ? drillGrid(`${allGym}&`) : null,
-      h('h3.tp-h', '2. Tactics from your openings'), tactics,
-      h('h3.tp-h', '3. Lessons for your openings'), lessonBlock);
+      h('h3.tp-h', '3. Tactics from your openings'), tactics,
+      h('h3.tp-h', '4. Lessons for your openings'), lessonBlock);
   }
 
   /* ---------------------------------------------------------------- stage 3 */

@@ -89,7 +89,13 @@ export default async function learnPage(view, ctx) {
   if (track === 'middlegames') {
     if (id === 'think') {
       const fromPrep = ctx.query.from === 'prep';
-      teardown = thinker(root, ctx, { back: fromPrep ? () => ctx.navigate('#/prep/middlegame') : toHub('middlegames') });
+      teardown = thinker(root, ctx, {
+        back: fromPrep ? () => ctx.navigate('#/prep/middlegame') : toHub('middlegames'),
+        // from Tournament prep each finished position ticks the stage's "Think it through" item
+        onDone: fromPrep ? () => Prep.recordThink() : null,
+        goal: fromPrep && ctx.query.flow ? Math.max(1, +ctx.query.goal || 1) : 0,
+        onContinue: fromPrep && ctx.query.flow ? () => ctx.navigate(Prep.continueHref('mid', 'think')) : null,
+      });
       return () => teardown();
     }
     if (id === 'gym') {
