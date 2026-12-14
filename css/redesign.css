@@ -133,3 +133,28 @@ body:not(.in-shuffle) .learn-actions > .row > .btn.primary { flex-grow: 2; }
 @media (max-width: 959px) {
   body:not(.in-shuffle) .learn-actions .btn { padding-inline: 10px; gap: 6px; }
 }
+
+/* ---------- SCOPE trainer (Train > Tactics > SCOPE) ---------- */
+.ccta-rail.scope-rail { grid-template-columns: repeat(5, 1fr); }
+.scope-rail .ccta-pill span { font-size: .62rem; text-align: center; line-height: 1.15; }
+.scope-letters { display: grid; gap: 8px; }
+.scope-letter, .scope-stage { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; font: inherit; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border-soft); border-radius: 12px; padding: 10px 12px; cursor: pointer; }
+.scope-letter > b { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-size: 1.1rem;
+  background: var(--surface-2); color: var(--accent); }
+.scope-letter .grow, .scope-stage .grow { display: flex; flex-direction: column; min-width: 0; }
+.scope-letter small, .scope-stage small { color: var(--muted); font-size: .8rem; }
+.scope-rate { font-weight: 800; font-size: .85rem; color: var(--muted); }
+.scope-rate.good { color: var(--good, #5fc88f); }
+.scope-rate.bad { color: var(--bad, #ff6b6b); }
+.scope-stages { display: grid; gap: 8px; }
+.scope-stage.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.scope-stage.done .scope-stage-state { color: var(--good, #5fc88f); }
+.scope-stage-state { flex: none; font-size: .78rem; font-weight: 700; color: var(--muted); }
+.scope-now h3 { margin-bottom: 4px; }
+.scope-leak { border-left: 3px solid var(--accent); }
+.scope-lesson { max-width: 720px; line-height: 1.55; }
+.scope-lesson .lead { font-size: 1.08rem; font-weight: 600; }
+.scope-lesson li { margin-bottom: 6px; }
+.ex-points li.missed { color: var(--bad, #ff6b6b); }
+@media (max-width: 420px) { .scope-rail .ccta-pill span { display: none; } }
