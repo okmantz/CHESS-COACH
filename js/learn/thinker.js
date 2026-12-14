@@ -23,16 +23,20 @@ import { legalTargetsFor, checkSquare, uciOf, engineSafe } from '../chessutil.js
 import { sanOf } from '../program/feedback.js';
 import { withTimeout } from '../safeengine.js';
 import { coachPanel } from '../coachpanel.js';
+import { continuePlay } from './continueplay.js';
 import { recordMiss, result } from '../adapt.js';
 import { play as sfx } from '../sound.js';
 import { STEPS, emptyThink, recordThink, weakestStep, patternText, pickPosition, threatIsReal, threatOptions, gradeThreat, plansThatFit, gradeCandidates, gradeChoice, choiceWords } from '../thinking.js';
 
 const SIDE = { w: 'White', b: 'Black' };
+const legalUci = (fen, uci) => {
+  try { return !!uci && new Chess(fen).moves({ verbose: true }).some((m) => m.from + m.to + (m.promotion || '') === uci); } catch { return false; }
+};
 const ratingOf = (s) => (s.profile.ext && s.profile.ext.rating) || (s.rating && s.rating.games >= 3 ? s.rating.value : 1200);
 
-export function thinker(root, ctx, { back } = {}) {
+export function thinker(root, ctx, { back, onDone = null, goal = 0, onContinue = null } = {}) {
   const set = store.get().settings;
-  let alive = true, token = 0, pos = null, chess = null, phase = 'idle', res = {}, cands = [], choice = null, info = null, coach = null, lastId = null, count = 0;
+  let alive = true, token = 0, pos = null, chess = null, phase = 'idle', res = {}, cands = [], choice = null, info = null, coach = null, lastId = null, count = 0, finished = 0, stopPlay = null;
   const board = new Board(h('div'), { coords: set.coords, legalDots: set.legalDots, animate: set.animations, autoQueen: true, interactive: false,
     canSelect: (sq) => phase === 'cands' && !!chess.get(sq) && chess.get(sq).color === chess.turn(),
     legalTargets: (sq) => legalTargetsFor(chess, sq), onMove: (m) => addCandidate(m) });
@@ -56,6 +60,9 @@ export function thinker(root, ctx, { back } = {}) {
   const spinner = (text) => h('div.row', h('span.spinner'), h('span.muted', text));
   const record = () => store.get().thinking || emptyThink();
   const resetBoard = () => { board.clearOverlays(); board.setPosition(pos.fen, { check: checkSquare(chess) }); };
+  const endPlay = () => { if (stopPlay) { try { stopPlay(); } catch (e) { console.warn(e); } stopPlay = null; } };
+  // with no own games imported, every position is a training position: say once how to make them yours
+  const hasOwn = () => (store.get().mistakes || []).some((m) => m && m.gameId);
 
   /* ------------------------------------------------------------------ engine work (all of it can fail without locking anything) */
   async function engine() { return withTimeout(ctx.engine(), 20000, 'Loading the engine'); }
@@ -78,6 +85,7 @@ export function thinker(root, ctx, { back } = {}) {
   /* ------------------------------------------------------------------ a new position */
   function newPosition() {
     const my = ++token;
+    endPlay();
     if (coach) { coach.close(true); coach = null; }
     const s = store.get();
     const t = record();
@@ -240,7 +248,10 @@ export function thinker(root, ctx, { back } = {}) {
       const a = await info;
       const e = await engine();
       if (my !== token || !a || !a.lines.length) return null;
-      const r = await withTimeout(e.go({ fen: pos.fen, depth: 14, movetime: 1500, multipv: cands.length, searchmoves: cands.map((c) => c.uci) }), 12000);
+      // your candidates, plus the move you played in the game, so the summary can say what that move cost
+      const extra = pos.own && pos.played && !cands.some((c) => c.uci === pos.played) && legalUci(pos.fen, pos.played) ? [pos.played] : [];
+      const search = [...cands.map((c) => c.uci), ...extra];
+      const r = await withTimeout(e.go({ fen: pos.fen, depth: 14, movetime: 1500, multipv: search.length, searchmoves: search }), 12000);
       const top = a.lines[0];
       let bestE = top.white;
       for (const l of r.lines) if (effectiveLoss(bestE, l.white, me()).loss < 0) bestE = l.white;
@@ -248,7 +259,12 @@ export function thinker(root, ctx, { back } = {}) {
         const l = r.lines.find((x) => x.pv[0] === c.uci) || a.lines.find((x) => x.pv[0] === c.uci);
         return l ? { ...c, eval: l.white, pv: l.pv, loss: effectiveLoss(bestE, l.white, me()).loss } : { ...c, eval: null, pv: [c.uci], loss: null };
       });
-      return { scored, best: { uci: top.pv[0], san: sanOf(pos.fen, top.pv[0]), pv: top.pv, eval: top.white } };
+      let game = null;
+      if (pos.own && pos.played) {
+        const l = r.lines.find((x) => x.pv[0] === pos.played) || a.lines.find((x) => x.pv[0] === pos.played);
+        game = { uci: pos.played, san: pos.san || sanOf(pos.fen, pos.played), eval: l ? l.white : null, pv: l ? l.pv : [pos.played], loss: l ? effectiveLoss(bestE, l.white, me()).loss : null };
+      }
+      return { scored, game, best: { uci: top.pv[0], san: sanOf(pos.fen, top.pv[0]), pv: top.pv, eval: top.white } };
     } catch (er) { console.warn(er); return null; }
   }
   async function reveal(my, picked, scoring) {
@@ -305,13 +321,37 @@ export function thinker(root, ctx, { back } = {}) {
     } else {
       kids.push(h('p.small', 'The engine is not available right now, so only the trainer’s stored answer was used.', pos.best ? ` Its move here is ${sanOf(pos.fen, pos.best)}.` : ''));
     }
-    if (pos.own && pos.san) kids.push(h('p.small.muted', `In your game you played ${pos.san} here.`));
+    if (pos.own && pos.san) {
+      const g = sc && sc.game;
+      if (g && g.loss != null) {
+        const verdict = g.loss <= 2 ? 'that was fine, the engine agrees' : g.loss <= 6 ? 'a small slip' : g.loss <= 14 ? 'it gave away part of your edge' : 'a real mistake';
+        kids.push(h('p.small', h('b', `In your game you played ${g.san}: `), `${verdict} (${fmtEval(g.eval)} against ${fmtEval(sc.best.eval)} for ${sc.best.san}).`,
+          choice && choice.uci !== g.uci ? (mine && mine.loss != null && mine.loss < g.loss ? ' Today you found something better.' : '') : ' You chose the same move again today.',
+          g.loss > 2 ? h('div', h('button.btn.small', { type: 'button', onclick: () => openCoach(sc, g) }, icon('graduation', 14), `Argue for ${g.san}`)) : null));
+      } else kids.push(h('p.small.muted', `In your game you played ${pos.san} here.`));
+    }
+    if (!hasOwn()) kids.push(h('p.small.muted', 'These are training positions. ', h('a', { href: '#/coach?import=1' }, 'Import your games'), ' and most positions here will come from your own middlegames, where the habits that cost you points live.'));
+    finished++;
+    if (typeof onDone === 'function') { try { onDone(); } catch (e) { console.warn(e); } }
+    const reached = goal > 0 && finished >= goal;
+    if (goal > 0) kids.push(h('p.small.muted', reached ? `That is ${finished} of ${goal} for today's prep.` : `${finished} of ${goal} for today's prep.`));
+    const playBox = h('div');
     const pattern = patternText(store.get().thinking);
     const card = h('div.card', ...kids);
-    show(card, pattern.length ? h('div.card', h('b', 'What your answers show'), h('ul.plain.small', pattern.map((t) => h('li', t)))) : h('div.card.small.muted', 'After a few positions the coach shows which step of your thinking costs you the most, and picks positions to train it.'));
-    bar(btn('Ask the coach', () => openCoach(sc, mine), '', 'graduation'), nextBtn());
+    show(card, playBox, pattern.length ? h('div.card', h('b', 'What your answers show'), h('ul.plain.small', pattern.map((t) => h('li', t)))) : h('div.card.small.muted', 'After a few positions the coach shows which step of your thinking costs you the most, and picks positions to train it.'));
+    const play = btn('Play it out', () => {
+      if (stopPlay) return;
+      if (coach) { coach.close(true); coach = null; }
+      board.clearOverlays(); board.setPosition(pos.fen, { check: checkSquare(chess) });
+      play.classList.add('hidden');
+      stopPlay = continuePlay({ ctx, board, fen: pos.fen, side: pos.color, host: playBox,
+        intro: 'Play your plan against the engine from the starting position. Try the best move, or your own, and see how the game goes.' });
+    }, '', 'play');
+    const cont = reached && typeof onContinue === 'function' ? btn('Continue your prep', () => { endPlay(); onContinue(); }, '.primary.grow', 'right') : null;
+    bar(btn('Ask the coach', () => openCoach(sc, mine), '', 'graduation'), play, cont ? btn('Next position', () => newPosition(), '', 'right') : nextBtn(), cont);
   }
   function openCoach(sc, mine) {
+    endPlay();
     if (coach) { coach.close(true); coach = null; }
     const best = sc ? sc.best.uci : pos.best;
     const host = h('div');
@@ -321,7 +361,7 @@ export function thinker(root, ctx, { back } = {}) {
   }
 
   newPosition();
-  return () => { alive = false; token++; if (coach) coach.close(true); board.destroy(); document.body.classList.remove('in-learn'); };
+  return () => { alive = false; token++; endPlay(); if (coach) coach.close(true); board.destroy(); document.body.classList.remove('in-learn'); };
 }
 
 export { thinkSummary } from '../thinking.js';

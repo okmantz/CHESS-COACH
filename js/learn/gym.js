@@ -247,7 +247,7 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
         board.setMarks({ ...Object.fromEntries(count.attackers.map((s) => [s, 'warn'])), ...Object.fromEntries(count.defenders.map((s) => [s, 'good'])) });
         finish(v === count.verdict, `${count.text} Attackers are marked in orange, defenders in green.`);
       };
-      bar(btn('More attackers', () => answer('attack'), '.grow'), btn('Level', () => answer('even'), '.grow'), btn('More defenders', () => answer('defend'), '.grow'), btn('Play it', playInstead, '', 'play'));
+      bar(btn('More attackers', () => answer('attack'), '.grow'), btn('Level', () => answer('even'), '.grow'), btn('More defenders', () => answer('defend'), '.grow'), btn('Play it', playInstead, '', 'play'), btn('Skip', newRound));
     }
   }
 
@@ -268,7 +268,7 @@ export function gym(root, ctx, { back, courses = null, kind = null, onRound = nu
     board.setArrows([{ from: r.from, to: r.to }]);
     show(card(h('h3.m0', `Is ${r.san} safe, or a blunder?`), h('p.small.muted', 'Check every capture and check they have after it.')));
     const ans = (v) => { if (!locked) finish(v === r.want, r.want === 'blunder' ? `${r.san} is a blunder. ${punishment(r.fen, r.uci, r.j)}` : `${r.san} is safe: nothing wins material after it.`); };
-    bar(btn('Safe', () => ans('safe'), '.big.grow', 'check'), btn('Blunder', () => ans('blunder'), '.big.grow', 'x'), btn('Play it', playInstead, '', 'play'));
+    bar(btn('Safe', () => ans('safe'), '.big.grow', 'check'), btn('Blunder', () => ans('blunder'), '.big.grow', 'x'), btn('Play it', playInstead, '', 'play'), btn('Skip', newRound));
   }
 
   async function userMove(m) {
