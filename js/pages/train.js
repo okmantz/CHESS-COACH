@@ -17,6 +17,8 @@ import { coachPanel } from '../coachpanel.js';
 import { withTimeout } from '../safeengine.js';
 import { eyeTrainer } from '../learn/eye.js';
 import { safeDrill } from '../learn/safecheck.js';
+import { scopeTrainer } from '../learn/scope.js';
+import { scopeHubLine } from '../scope.js';
 import { markDaily } from '../daily.js';
 import { nextAction, repertoireStatus } from '../myrep.js';
 
@@ -47,6 +49,7 @@ export default async function trainPage(view, ctx) {
   else if (mode === 'rush') teardown = rushRunner(root, ctx, hub);
   else if (mode === 'eye') teardown = eyeTrainer(root, ctx, () => ctx.navigate('#/train'));
   else if (mode === 'safe') teardown = safeDrill(root, ctx, () => ctx.navigate('#/train'));
+  else if (mode === 'scope') teardown = scopeTrainer(root, ctx, { back: () => ctx.navigate('#/train') });
   else if (mode === 'mistakes') teardown = mistakeRunner(root, ctx, { tag: ctx.query.tag || null }, hub);
   else hub();
   return () => teardown();
@@ -68,6 +71,7 @@ function hubView() {
       row('#/train/puzzles', 'zap', 'Puzzles', `Adapts to you. Rating ${s.puzzles.rating}`),
       row('#/train/safe', 'shield', 'Safe or blunder?', 'Stop giving pieces away'),
       row('#/train/eye', 'eye', 'Checks, captures, threats', 'Train what you look for'),
+      row('#/train/scope', 'target', 'SCOPE: what to look for', scopeHubLine(s)),
       row('#/train/mistakes', 'repeat', 'Your own mistakes', s.mistakes.length ? `${due} due` : 'Fills up from your games'),
       row('#/train/rush', 'flame', 'Puzzle rush', `Best ${s.puzzles.rush.best}`),
       h('details.tr-themes', h('summary', 'Choose a tactic'), h('div', THEMES.map(([id, name]) => h('a', { href: `#/train/puzzles?theme=${id}` }, `${name}${acc(id)}`))))),
