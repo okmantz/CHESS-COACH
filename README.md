@@ -174,3 +174,20 @@ Learn → Middlegames now has a Masterclass: Kasparov (attackers must outnumber 
 - **Bottom bar on phones**: the practice action bar (`.learn-actions`) used to stay on one row and scroll sideways with a hidden scrollbar, so on a solved puzzle Next sat off the right edge. It now wraps onto a second row (`css/redesign.css`), and finished puzzles and mistakes hide Hint and Solution. Guarded by `tests/actionbar.test.mjs`.
 - **Ask the coach** (`js/coachpanel.js`): in the opening repertoire drill, guided practice, the gym, puzzles and Guess-the-move games you can step through the moves, ask why a move was played (what it stops and what it prepares, from short null-move searches in `js/moveidea.js`), ask why a free capture was not taken (the refuting line), or play your own move for either side and compare it with the engine.
 - **Next is never stuck**: every engine search has a watchdog (`js/engine.js`), a dead engine is replaced, every wait has a timeout (`js/safeengine.js`) and a simple fallback move, and Skip/Next is visible during every wait in prep, practice, puzzles and lessons.
+
+## SCOPE: what to look for (Train > Tactics, under Checks, captures, threats)
+CCTA tells you which moves to look at; SCOPE tells you what to look for, on every move that is not forced:
+**S**afety (is everything of yours safe, what do they threaten), **C**CTA (every check, capture and threat, with the
+tactic named: fork, pin, skewer, discovery, removing the defender, trapped piece), **O**bjective (no tactic: pick a
+weak pawn, square, file or king; in endgames first ask whether your king can get more active and whether you can make a
+passed pawn), **P**iece (improve your worst piece or prepare a pawn break), **E**nemy reply (name their best answer
+before you let go of the piece).
+- A course in four stages, 1200 → 1400 Blunder-proof, 1400 → 1600 Tactical vision, 1600 → 1800 Targets and plans,
+  1800 → 2000 Calculation and prophylaxis, plus Endgame SCOPE alongside. Each stage uses positions a little above your
+  rating and is passed on the accuracy of its focus letters, not on time.
+- Full SCOPE on one position grades every letter in order. You play your move, name their best reply before you see
+  it, and if the reply refutes your move you choose again, as you would in a game.
+- One-letter drills (5 positions) on your weakest letter, and a "leak" card that maps your game mistakes to letters.
+  About 40% of positions come from your own games.
+- Lessons for each letter, the endgame questions, and the 1300 → 2000 plan.
+- Logic in js/scope.js (no DOM, tested in tests/scope.test.mjs); the screens in js/learn/scope.js.

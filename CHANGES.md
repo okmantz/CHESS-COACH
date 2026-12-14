@@ -1,20 +1,20 @@
-# Chess Coach update 2 (Dec 14)
+# Chess Coach update 3 (Dec 14): SCOPE training
 
-Unzip at the root of the repo and let it replace the files. 12 files: 11 changed, 1 new (tests/actionbar.test.mjs). This file replaces the earlier CHANGES.md.
+Unzip at the root of the repo and let it replace the files. This applies on top of update 2, which is already in your repo. This file replaces the earlier CHANGES.md.
 
-## Why Next was missing
-On phones the bottom bar of every practice screen stayed on one row and scrolled sideways with its scrollbar hidden. A solved puzzle shows Hint, Solution, Ask the coach, Keep playing and Next, so Next sat off the right edge (your screenshot shows "Ask the coach" cut off for the same reason).
+## Where it is
+Train > Tactics > "SCOPE: what to look for", right under "Checks, captures, threats".
 
-- css/redesign.css: the bar now wraps onto a second row instead of scrolling, on every practice screen.
-- js/pages/train.js: once a puzzle or mistake is finished, Hint and Solution are hidden, so the bar has room for Next.
-- js/learn/gym.js: the two drill types that had no way on before answering (count attackers, safe or blunder) now have Skip.
+## What it does
+- The five questions, each graded on real positions: Safety, CCTA (with the tactic named and a link to puzzles of that theme), Objective (with the two endgame questions: king activity and passed pawns), Piece, Enemy reply.
+- A course from 1200 to 2000 in four stages, plus Endgame SCOPE alongside. Each stage trains the letters that hold players back at that level and is passed on accuracy.
+- Full SCOPE on one position, one-letter drills, and positions from your own games (about 40%), with the letter each game mistake points to.
+- E is enforced the way it works in a game: if their reply refutes your move, you choose again.
+- Eight short lessons: why SCOPE, the 1300 to 2000 plan, each letter, and endgame SCOPE.
 
-## Middlegame training
-- Tournament prep's middlegame stage now starts with "Think it through" (1, 2 or 3 positions by session length). It is a required item, it ticks as you finish positions, and the guided flow continues to the drills after it. (js/prep.js, js/pages/prep.js, js/pages/learn.js)
-- Think it through (js/learn/thinker.js):
-  - On positions from your own games, the summary grades the move you actually played and what it cost, and says whether you found something better today. "Argue for" that move opens the coach on it.
-  - "Play it out" plays the position on against the engine, so you can test a plan or the line you doubt.
-  - With no games imported it says so and links to the import, because positions from your own games train your real habits.
+## Files
+New: js/scope.js, js/learn/scope.js, tests/scope.test.mjs.
+Changed: js/ideas.js (exports pawn breaks), js/pages/train.js (route and Tactics row), css/redesign.css (SCOPE styles), README.md, sw.js (offline file list), CHANGES.md.
 
 ## Checks
-All 180 Node tests pass (tests/prep.test.mjs extended, tests/actionbar.test.mjs added). I could not open the app in a browser here, so the layout was checked in the CSS and code, not on a phone.
+All 190 Node tests pass, including 10 new SCOPE tests. I also ran the SCOPE logic with the engine on positions from every stage. I could not open the app in a browser here, so the screens were checked in code, not on a phone.
