@@ -124,3 +124,12 @@ body.in-game .subnav, body.in-review .subnav, body.in-learn .subnav { display: n
 .td-prep-go { flex: none; text-align: right; }
 .td-prep-go b { display: block; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
 .td-prep-go small { color: var(--muted); font-size: .72rem; }
+
+/* Every action button stays on screen. The bar used to scroll sideways with a hidden scrollbar on phones, so when a
+   finished puzzle showed four or five buttons, Next sat off the right edge where nobody could see it. Now the bar wraps. */
+body:not(.in-shuffle) .learn-actions > .row { flex-wrap: wrap; overflow: visible; }
+body:not(.in-shuffle) .learn-actions > .row > * { flex: 1 1 auto; min-width: 0; white-space: nowrap; }
+body:not(.in-shuffle) .learn-actions > .row > .btn.primary { flex-grow: 2; }
+@media (max-width: 959px) {
+  body:not(.in-shuffle) .learn-actions .btn { padding-inline: 10px; gap: 6px; }
+}
