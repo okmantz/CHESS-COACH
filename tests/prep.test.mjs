@@ -65,6 +65,8 @@ test('prep: run sizes grow, and the checklist covers every header the page shows
     const mid = P.stageItems('mid', mode, list);
     for (const c of list) assert.ok(mid.some((i) => i.id === `gym:${c.id}`), `a practice-position item for ${c.id}`);
     assert.ok(mid.some((i) => i.id === 'puz'));
+    const think = mid.find((i) => i.id === 'think');
+    assert.ok(think && think.required && think.need === cfg.think, 'the thinking routine is part of every middlegame stage');
     assert.ok(mid.some((i) => i.group === 'lessons'));
     assert.equal(mid.filter((i) => i.group === 'lessons' && i.required).length, Math.min(cfg.lessons, mid.filter((i) => i.group === 'lessons').length));
     assert.equal(P.stageItems('end', mode, list).length, cfg.endgames);
@@ -79,7 +81,10 @@ test('prep: items tick off by hand, by practice, and a stage completes when all 
   let st = P.stageStatus('mid', 'warmup', list);
   assert.equal(st.complete, false);
   for (const c of list) P.recordGym(c.id, 3);
+  assert.equal(P.stageStatus('mid', 'warmup', list).items.find((i) => i.id === 'think').checked, false);
+  P.recordThink();
   st = P.stageStatus('mid', 'warmup', list);
+  assert.equal(st.items.find((i) => i.id === 'think').checked, true, 'one thought-through position ticks a warm-up');
   assert.ok(st.items.filter((i) => i.group === 'positions').every((i) => i.auto && i.checked));
   const puz = st.items.find((i) => i.id === 'puz');
   assert.equal(puz.checked, false);
@@ -140,15 +145,17 @@ test('prep: every stage has one start button that opens its first unfinished ste
     assert.equal(P.stageStartHref(stage, 'quick', list), steps[0].href, `${stage}: nothing ticked, so it starts with the first step`);
     assert.ok(P.stageContents(stage, 'quick', list).length > 0);
   }
-  // Openings and Endgames are one step each; the Middlegame plays positions, then tactics, then the required lessons
+  // Openings and Endgames are one step each; the Middlegame starts with the thinking routine, then positions, tactics and the required lessons
   assert.equal(P.flowSteps('open', 'quick', list).length, 1);
   assert.equal(P.flowSteps('end', 'quick', list).length, 1);
   const mid = P.flowSteps('mid', 'quick', list).map((s) => s.id);
-  assert.deepEqual(mid.slice(0, 2), ['gym', 'puz']);
-  assert.equal(mid.length, 2 + P.MODES.quick.lessons);
-  assert.ok(P.flowSteps('mid', 'warmup', list).length === 2, 'a warm-up has no required lessons');
+  assert.deepEqual(mid.slice(0, 3), ['think', 'gym', 'puz']);
+  assert.equal(mid.length, 3 + P.MODES.quick.lessons);
+  assert.ok(P.flowSteps('mid', 'warmup', list).length === 3, 'a warm-up has no required lessons');
+  const think = P.flowSteps('mid', 'quick', list)[0];
+  assert.ok(think.href.startsWith('#/learn/middlegames/think?') && think.href.includes('flow=1') && think.href.includes('from=prep') && think.href.includes(`goal=${P.MODES.quick.think}`), think.href);
   // the gym step covers every opening in one visit
-  const gym = P.flowSteps('mid', 'quick', list)[0];
+  const gym = P.flowSteps('mid', 'quick', list)[1];
   assert.ok(gym.href.includes('c=italian,sicilian') && gym.href.includes('flow=1') && gym.href.includes(`goal=${P.MODES.quick.gym * 2}`), gym.href);
   // ticking everything in a stage keeps the start button working ("do it again") and there is no next step
   const items = P.stageItems('end', 'quick', list);
