@@ -1,6 +1,7 @@
 // Persistent "memory": profile, settings, rating, games, mistakes, puzzle stats, lesson progress.
 // Everything lives in the browser's localStorage (no server). Export/Import JSON makes it portable.
 import { START_RATING, updatePuzzleRating } from './rating.js';
+import { logSkill } from './weakness.js';
 import { applyEvidence, evidenceFromReview, skillForThemes } from './brain.js';
 
 const KEY = 'chesscoach.v1';
@@ -39,6 +40,9 @@ export function defaults() {
     program: null,
     myrep: { courses: {}, lines: {} },
     brain: { day: null, learned: {} },
+    skills2: {},      // evidence per calculation skill (js/weakness.js)
+    retry: [],        // positions you got wrong, coming back by spaced repetition
+    calcSeen: {},
   };
 }
 
@@ -213,6 +217,7 @@ export function recordPuzzle(theme, solved, puzzleId, puzzleRating) {
       tickInto(s, `fix:puzzle:${th}`);
     }
     // adaptive Elo-style puzzle rating (see rating.js): easy or repeated puzzles pay nothing
+    logSkill(s, 'puzzle', !!solved);
     const again = !!(puzzleId && p.seen[puzzleId] && p.seen[puzzleId].ok);
     p.rating = updatePuzzleRating(p.rating, p.attempts - 1, puzzleRating, !!solved, { again });
     if (puzzleId) p.seen[puzzleId] = { ok: solved ? 1 : 0, t: Date.now() };

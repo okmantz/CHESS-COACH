@@ -88,7 +88,7 @@ export default async function prepPage(view, ctx) {
   /** What the three run sizes contain, in one line. */
   function contents(mode, list) {
     const c = P.MODES[mode];
-    return [`${plural(Math.min(c.lines, 5 * list.length), 'Key line')}`, `${plural(c.gym * list.length, 'drill')}`, `${plural(c.puzzles, 'tactic')}`, `${plural(c.endgames, 'endgame')}`].join(' · ');
+    return [`${plural(c.per * list.length, 'Key line')}`, `${plural(c.gym * list.length, 'drill')}`, `${plural(c.puzzles, 'tactic')}`, `${plural(c.endgames, 'endgame')}`].join(' · ');
   }
 
   function runBanner(list) {
@@ -137,7 +137,11 @@ export default async function prepPage(view, ctx) {
         h('div.tp-stage-head', h('span.tp-n', status && status.complete ? icon('check', 16) : String(info.n)), h('div.grow', h('h3', info.label), h('div.small.muted', info.sub))),
         h('div.tp-meter', h('div.row.between.small', h('span.muted', 'Readiness'), h('b', pct(value) + '%')), progress(value, { height: 6 })),
         status ? h('div.xs.muted', `Today (${P.MODES[ss.mode].label}): ${status.done}/${status.required} ticked${status.complete ? ' · done' : ''}`) : h('div.xs.muted', 'Not started today'),
-        h('a.btn.primary.block', { href: P.stageHref(st), onclick: () => { P.ensureSession(mode); } }, icon('play', 16), `Practice ${info.label.toLowerCase()}`), extra);
+        h('a.btn.primary.block', { href: P.stageHref(st), onclick: () => {
+          P.ensureSession(mode);
+          // practising the openings again after finishing them brings the next variations, not the same ones
+          if (st === 'open' && P.stageStatus('open', P.currentMode(), list).complete) P.redeal(P.currentMode());
+        } }, icon('play', 16), `Practice ${info.label.toLowerCase()}`), extra);
     };
     return h('div.mt', h('h3.m0', 'Practise one part'), h('div.small.muted.mb', 'Work on just the openings, just the middlegame or just the endgames.'),
       h('div.tp-runs', card('open', r.openings), card('mid', r.middlegame), card('end', r.endgame, h('a.btn.block', { href: P.shuffleHref(P.ENDGAME_KEY.map((e) => e.id)), title: 'Every endgame in random order' }, icon('repeat', 16), `Shuffle all ${P.ENDGAME_KEY.length}`))));
@@ -220,7 +224,8 @@ export default async function prepPage(view, ctx) {
     return h('div',
       left ? (href ? h('a.btn.primary.block.big', { href }, icon('play', 18), `Drill the ${plural(left, 'remaining line')}`) : null)
         : h('button.btn.primary.block.big', { onclick: () => { P.redeal(mode); ctx.navigate(P.openingsDrillLink(mode, list, true)); } }, icon('repeat', 18), 'Drill new variations'),
-      h('div.xs.muted.mt-s.mb', `Each line is played ${cfg.reps} time${cfg.reps === 1 ? '' : 's'} in a row, mixed across your openings.`),
+      h('div.xs.muted.mt-s', `${cfg.per} of the 5 Key variations of each opening, shuffled. Each is played ${cfg.reps} time${cfg.reps === 1 ? '' : 's'} in a row. The others come next time.`),
+      cfg.per < 5 ? h('button.btn.small.mt-s.mb', { type: 'button', onclick: () => { P.redeal(mode); draw(); } }, icon('repeat', 14), 'Deal different variations now') : h('div.mb'),
       ...groups);
   }
 

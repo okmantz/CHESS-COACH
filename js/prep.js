@@ -149,10 +149,11 @@ export const ENDGAME_KEY = [
 ];
 
 /* ---------------------------------------------------------------- run sizes */
+// `per` = Key variations of EACH opening in that size. `lines` is kept as the total for the usual three openings.
 export const MODES = {
-  warmup: { id: 'warmup', label: 'Warm-up', min: 10, lines: 2, reps: 1, gym: 1, think: 1, puzzles: 3, lessons: 0, endgames: 2, blurb: 'The essentials before a game or when you are short of time.' },
-  quick: { id: 'quick', label: 'Quick', min: 25, lines: 6, reps: 2, gym: 2, think: 2, puzzles: 6, lessons: 1, endgames: 5, blurb: 'A solid pass over everything: the weekly routine.' },
-  full: { id: 'full', label: 'Full', min: 45, lines: 9, reps: 3, gym: 3, think: 3, puzzles: 10, lessons: 3, endgames: ENDGAME_KEY.length, blurb: 'Nine Key lines, deeper drills, every endgame.' },
+  warmup: { id: 'warmup', label: 'Warm-up', min: 10, per: 2, lines: 6, reps: 1, gym: 1, think: 1, puzzles: 3, lessons: 0, endgames: 2, blurb: 'Two Key variations of each opening, a different pair each time.' },
+  quick: { id: 'quick', label: 'Quick', min: 25, per: 3, lines: 9, reps: 2, gym: 2, think: 2, puzzles: 6, lessons: 1, endgames: 5, blurb: 'Three Key variations of each opening: the weekly routine.' },
+  full: { id: 'full', label: 'Full', min: 45, per: 5, lines: 15, reps: 3, gym: 3, think: 3, puzzles: 10, lessons: 3, endgames: ENDGAME_KEY.length, blurb: 'All five Key variations of every opening, shuffled, and every endgame.' },
 };
 export const STAGES = ['open', 'mid', 'end'];
 export const STAGE_INFO = {
@@ -229,26 +230,38 @@ export const readiness = () => { const o = overallOpenings(), m = middlegameRead
 /* ---------------------------------------------------------------- today's session */
 const puzzlesTotal = () => store.get().puzzles.attempts || 0;
 /* ---------------------------------------------------------------- which variations this time */
-// Every new session deals a fresh set from each opening's Key five: the ones dealt longest ago come first (never dealt
-// before that), and between equals the ones you get wrong most. `rot` is { "course:line": deal number }.
-const rotKey = (courseId, key) => `${courseId}:${key}`;
-export function dealLines(mode, list = tournamentList(), rot = root().rot || {}) {
-  const cfg = MODES[mode] || MODES.quick;
-  if (!list.length) return [];
-  const shaky = (courseId, key) => { const t = statOf(courseId, key); return t ? (t.miss || 0) / Math.max(1, t.n) + (t.box ? 0 : 0.5) : 0; };
-  const pools = list.map((c, order) => {
-    const keys = keyFive(c).map((k) => ({ course: c.id, key: k.key, rank: k.rank, seq: rot[rotKey(c.id, k.key)] || 0 }))
-      .sort((a, b) => a.seq - b.seq || shaky(c.id, b.key) - shaky(c.id, a.key) || a.rank - b.rank);
-    return { order, keys, used: 0, last: Math.max(0, ...keys.map((k) => k.seq)), sum: keys.reduce((a, k) => a + k.seq, 0) };
-  });
-  const out = [];
-  while (out.length < cfg.lines) {
-    // spread across your openings: fewest lines this time first, then the opening you have gone longest without
-    const p = pools.filter((x) => x.used < x.keys.length).sort((a, b) => a.used - b.used || a.last - b.last || a.sum - b.sum || a.order - b.order)[0];
-    if (!p) break;
-    out.push(p.keys[p.used++]);
+// Each opening has its own shuffled "bag" of Key variations. A session draws `per` of them from every bag; a variation
+// does not come back until all the others of that opening have had their turn, and each new cycle is reshuffled.
+// `bags` is { courseId: [keys still to come in this cycle] }, `prev` the order dealt last time.
+const shuffle = (list, rand) => { const a = list.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+export function drawFromBag(all, bag, n, rand = Math.random, prev = []) {
+  const want = Math.min(n, all.length);
+  let rest = (bag || []).filter((k) => all.includes(k));
+  if (!rest.length) rest = shuffle(all, rand);
+  const take = rest.splice(0, want);
+  if (take.length < want) {
+    // the cycle ran out mid-session: finish it, then start a fresh shuffle. The lines just used still belong to the
+    // new cycle, but go to the back of it.
+    const tail = take.slice();
+    const fresh = shuffle(all.filter((k) => !tail.includes(k)), rand);
+    take.push(...fresh.splice(0, want - tail.length));
+    rest = [...fresh, ...shuffle(tail, rand)];
   }
-  return out.map(({ course, key }) => ({ course, key }));
+  // never the exact same order twice in a row
+  if (take.length > 1 && take.join(' ') === (prev || []).join(' ')) take.push(take.shift());
+  return { take, rest };
+}
+/** Deal the variations for one session. Updates `bags` and `prev` in place. Returns [{course, key}] grouped by opening. */
+export function dealLines(mode, list = tournamentList(), bags = {}, prev = {}, rand = Math.random) {
+  const cfg = MODES[mode] || MODES.quick;
+  const out = [];
+  for (const c of list) {
+    const all = keyFive(c).map((k) => k.key);
+    const d = drawFromBag(all, bags[c.id], cfg.per, rand, prev[c.id]);
+    bags[c.id] = d.rest; prev[c.id] = d.take;
+    out.push(...d.take.map((key) => ({ course: c.id, key })));
+  }
+  return out;
 }
 /** Give today's session its variations for `mode` (once), and remember that they have had their turn. */
 function deal(mode, fresh = false) {
@@ -258,13 +271,11 @@ function deal(mode, fresh = false) {
     const ss = p.session; if (!ss) return;
     const deals = ss.deals || (ss.deals = {});
     const have = deals[mode];
-    // keep what was dealt unless it no longer matches the openings you picked
-    if (!fresh && have && have.length && have.every((d) => list.some((c) => c.id === d.course))) return;
-    const rot = p.rot || (p.rot = {});
-    const next = dealLines(mode, list, rot);
-    const n = (p.deals || 0) + 1; p.deals = n;
-    for (const d of next) rot[rotKey(d.course, d.key)] = n;
-    deals[mode] = next;
+    // keep what was dealt unless it no longer matches the openings you picked (or the size of a run changed)
+    const fits = have && have.length && have.every((d) => list.some((c) => c.id === d.course))
+      && list.every((c) => have.filter((d) => d.course === c.id).length === Math.min(MODES[mode].per, keyFive(c).length));
+    if (!fresh && fits) return;
+    deals[mode] = dealLines(mode, list, p.bags || (p.bags = {}), p.lastDeal || (p.lastDeal = {}));
   });
 }
 /** New variations right now (used when you have drilled the whole set and go again). */
@@ -352,11 +363,12 @@ export function stageItems(stage, mode = currentMode(), list = tournamentList())
   const items = [];
   const push = (it) => { it.manual = !!checks[it.id]; it.checked = !!(it.auto || it.manual); it.stage = stage; items.push(it); };
   if (stage === 'open') {
-    const dealt = (ss && ss.deals && ss.deals[mode] && ss.deals[mode].length) ? ss.deals[mode] : dealLines(mode, list);
+    // with no session yet this is only a preview (the real, shuffled deal happens when the session starts)
+    const dealt = (ss && ss.deals && ss.deals[mode] && ss.deals[mode].length) ? ss.deals[mode] : list.flatMap((c) => keyFive(c).slice(0, cfg.per).map((k) => ({ course: c.id, key: k.key })));
     const since = (ss && ss.openSince) || start;
     for (const c of list) {
-      for (const d of dealt) {
-        const k = d.course === c.id && keyFive(c).find((x) => x.key === d.key);
+      for (const d of dealt.filter((x) => x.course === c.id)) {
+        const k = keyFive(c).find((x) => x.key === d.key);
         if (k) push({ id: `open:${c.id}:${k.key}`, group: c.id, course: c, label: k.label, sub: k.why, key: k.key, rank: k.rank, role: k.role, required: true, auto: !!ss && drilledSince(c.id, k.key, since) });
       }
     }
@@ -466,7 +478,7 @@ export const continueHref = (stage, stepId) => `${stageHref(stage)}?go=${encodeU
 export function stageContents(stage, mode, list) {
   const c = MODES[mode] || MODES.quick;
   const n = list.length;
-  if (stage === 'open') return `${plural(Math.min(c.lines, 5 * n), 'Key line')}, ${c.reps} time${c.reps === 1 ? '' : 's'} each`;
+  if (stage === 'open') return `${plural(Math.min(c.per, 5) * n, 'Key line')} (${Math.min(c.per, 5)} per opening), ${c.reps} time${c.reps === 1 ? '' : 's'} each`;
   if (stage === 'mid') return [plural(c.think || 1, 'thinking position'), plural(c.gym * n, 'middlegame drill'), plural(c.puzzles, 'tactic'), c.lessons ? plural(c.lessons, 'lesson') : null].filter(Boolean).join(' · ');
   return plural(c.endgames, 'endgame');
 }

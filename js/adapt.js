@@ -28,9 +28,9 @@ export function noteTraining(kind) { store.tick(`fix:${kind}`); }
 
 const rate = (list) => (list.length ? list.filter(Boolean).length / list.length : 0);
 const recovered = (list) => list.length >= 2 && list[list.length - 1] && list[list.length - 2];
-const MIN_TRIES = { gym: 3, puzzle: 3, endgame: 1, middlegame: 1, lesson: 1 };
-const MINS = { gym: 6, puzzle: 5, endgame: 6, middlegame: 7, lesson: 5 };
-const NEED = { gym: 4, puzzle: 8, endgame: 1, middlegame: 1, lesson: 1 };
+const MIN_TRIES = { gym: 3, puzzle: 3, endgame: 1, middlegame: 1, lesson: 1, scope: 3, calc: 3 };
+const MINS = { gym: 6, puzzle: 5, endgame: 6, middlegame: 7, lesson: 5, scope: 12, calc: 10 };
+const NEED = { gym: 4, puzzle: 8, endgame: 1, middlegame: 1, lesson: 1, scope: 1, calc: 1 };
 
 /** Repertoire lines you have got wrong and not yet fixed. */
 export function shakyLines(state, now = Date.now()) {

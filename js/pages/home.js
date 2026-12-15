@@ -8,6 +8,7 @@ import { analyze } from '../adapt.js';
 import { unstudied, studyGames } from '../importer.js';
 import * as Prep from '../prep.js';
 import { thinkSummary } from '../thinking.js';
+import { weakSpots, dueRetries } from '../weakness.js';
 
 export default async function home(view, ctx) {
   const s = store.get();
@@ -71,7 +72,7 @@ export default async function home(view, ctx) {
       h('h1', s.profile.name && s.profile.name !== 'Player' ? `${s.profile.name}, let's get to ${goal}` : `Let's get to ${goal}`),
       h('div.td-goal', h('b', String(level)), h('div.td-bar', h('i', { style: { width: `${pct}%` } })), h('span', String(goal))),
       !(s.profile.ext && s.profile.ext.rating) ? h('a.td-fix', { href: '#/coach?import=1' }, games ? 'Rating look wrong? Set your real one' : 'Set your rating') : null),
-    hero, flagship, thinkLink(s), list,
+    hero, flagship, calcLink(s), thinkLink(s), list, spotsBlock(s),
     live ? h('a.btn.block', { href: '#/play' }, icon('play', 16), 'Resume your unfinished game') : null,
     report, learned));
 
@@ -85,6 +86,24 @@ export default async function home(view, ctx) {
     .then(() => { if (alive) home(view, null); })
     .catch(() => { status.remove(); });
   return () => { alive = false; };
+}
+
+/** Best-move training, with anything you missed waiting to be retried. */
+function calcLink(s) {
+  const due = dueRetries(s).length;
+  return h('a.td-prep.td-think', { href: '#/train/calc' },
+    h('span.td-prep-ic', icon('target', 24)),
+    h('span.grow', h('b', 'Find the best move'), h('small', due ? `${due} position${due === 1 ? '' : 's'} you missed ${due === 1 ? 'is' : 'are'} waiting.` : 'List candidates, play their best reply, then compare. 5 positions.')),
+    icon('right', 18));
+}
+
+/** What every puzzle, drill and game so far says you should fix first. */
+function spotsBlock(s) {
+  const spots = weakSpots(s);
+  if (!spots.length) return null;
+  return h('section.td-block',
+    h('div.td-block-head', h('h3', 'What is costing you most')),
+    h('div.td-focus', spots.map((w) => h('a', { href: w.href }, h('b', w.name), h('small', `${w.why} ${w.tip}`), h('span.td-go', 'Train')))));
 }
 
 /** The middlegame thinking trainer, right under Tournament prep: the middlegame is where most points are lost at club level. */

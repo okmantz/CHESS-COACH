@@ -186,7 +186,7 @@ export function buildQueue({ mode = 'due', ids = null, limit = 12, newPerSession
       return { course, li, key, state, box: t ? t.box : 0, overdue: t ? now - t.due : 0, rank: plan.rank(li) };
     });
     let pick;
-    if (only) pick = items.filter((x) => only.includes(x.key)).sort((a, b) => a.rank - b.rank);
+    if (only) pick = items.filter((x) => only.includes(x.key)).sort((a, b) => only.indexOf(a.key) - only.indexOf(b.key)); // keep the order asked for (tournament prep shuffles it)
     else if (mode === 'repeat') pick = items.slice().sort((a, b) => a.box - b.box || a.rank - b.rank);
     else if (mode === 'new') pick = items.filter((x) => x.state === 'new').sort((a, b) => a.rank - b.rank);
     else if (mode === 'weak') pick = items.filter((x) => x.state !== 'new').sort((a, b) => a.box - b.box || b.overdue - a.overdue);

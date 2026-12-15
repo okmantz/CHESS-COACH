@@ -31,6 +31,7 @@ import { repertoireCard } from '../repcheck.js';
 import { describePlayed, whyMove, COL } from '../visual.js';
 import { whyCard, legend as visLegend } from '../whyui.js';
 import { createTalk } from '../talkcoach.js';
+import { askCoach } from '../askcoach.js';
 import { crownsFor, recordCrowns, crownBanner, withCrowns, COUNT_BLUNDER_CHECK_RETRIES } from '../crowns.js';
 import { debriefPanel } from '../debrief.js';
 import { botFor, playerLevel } from '../brain.js';
@@ -153,8 +154,23 @@ function gameView(view, ctx, cfg, back) {
     playUci: (u) => playFromTalk(u),
     restore: () => restoreBoard(),
     reviewLast: () => reviewLast(),
+    getLast: () => lastBy(bot),
     onHelp: (fen) => { hintedFens.add(fen.split(' ').slice(0, 4).join(' ')); },
   }) : null;
+  /** The last move `color` played, as {fen (before it), uci}. */
+  function lastBy(color) {
+    const hist = chess.history({ verbose: true });
+    for (let i = hist.length - 1; i >= 0; i--) {
+      if (hist[i].color !== color) continue;
+      const c = new Chess();
+      for (const m of hist.slice(0, i)) c.move(m.san);
+      return { fen: c.fen(), uci: hist[i].from + hist[i].to + (hist[i].promotion || '') };
+    }
+    return null;
+  }
+  // guided games get the same question box, so "why can't they just take it?" works there too
+  const asker = cfg.mode === 'guided' ? askCoach({ ctx, board, title: 'Ask the coach', getSide: () => me,
+    getFens: () => { const out = [chess.fen()]; const last = lastBy(bot); if (last) out.push(last.fen); return out; } }) : null;
   const status = h('div.small.muted.center.status-line', { style: { minHeight: '18px' } });
   const strip = moveStrip({ nav: false, onSelect: () => {} });
 
@@ -180,7 +196,7 @@ function gameView(view, ctx, cfg, back) {
       h('div.row.between.nowrapr.game-head', h('button.back', { style: { margin: 0 }, onclick: () => { if (over || !sans.length) back(); else confirmDialog('Leave this game? It stays in My games as an unfinished game, so you can review it later.', { ok: 'Leave' }).then((ok) => ok && back()); } }, icon('left', 16), 'Road'),
         h('div.row.tight', h('span.tag.accent', MODES.find((m) => m.id === cfg.mode).name), h('span.tag', `${supportLevel(cfg.level)} support`))),
       stage.el, h('div.board-box', board.el), bottom.el, status),
-    h('div.side-col', strip.el, actions, talk ? talk.el : null, dock.el, checklist))));
+    h('div.side-col', strip.el, actions, talk ? talk.el : null, dock.el, checklist, asker ? asker.el : null))));
   document.body.classList.add('in-game');
   window.scrollTo(0, 0);   // start every game with the whole board in view (the setup page may have been scrolled)
 
@@ -329,6 +345,7 @@ function gameView(view, ctx, cfg, back) {
     if (!mv) return false;
     const uci = mv.from + mv.to + (mv.promotion || '');
     if (talk && talk.askFirst && !opts.fromTalk) { talk.discussMove(uci); return false; }
+    if (asker) asker.restore();
     busy = true; board.setInteractive(false);
     chess.move({ from: m.from, to: m.to, promotion: m.promotion });
     playForMove(mv, chess.inCheck());
@@ -612,5 +629,5 @@ function gameView(view, ctx, cfg, back) {
   setTimeout(() => { if (alive && !over) stage.say(personaLine(L.n, 'greet'), { mood: 'happy' }); }, 700);
   sayText(guided ? `Let's play! You are ${me === 'w' ? 'White' : 'Black'} against ${L.who} (${L.elo}). ${T.habit}\nI will not give you moves unless you ask — and I will stop you if you are about to blunder.` : `Good luck! I will stay quiet and only step in before a serious mistake.`);
   if (me === 'w') beginMyTurn(); else botTurn();
-  return () => { if (liveDebrief) liveDebrief.stop(); if (!over) glog.leave(sans); alive = false; token++; stage.destroy(); if (talk) talk.destroy(); document.body.classList.remove('in-game'); board.destroy(); };
+  return () => { if (liveDebrief) liveDebrief.stop(); if (!over) glog.leave(sans); alive = false; token++; stage.destroy(); if (asker) asker.destroy(); if (talk) talk.destroy(); document.body.classList.remove('in-game'); board.destroy(); };
 }

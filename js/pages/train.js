@@ -19,6 +19,10 @@ import { eyeTrainer } from '../learn/eye.js';
 import { safeDrill } from '../learn/safecheck.js';
 import { scopeTrainer } from '../learn/scope.js';
 import { scopeHubLine } from '../scope.js';
+import { calcTrainer } from '../learn/calc.js';
+import { recordMiss } from '../adapt.js';
+import { sanFor } from '../calclogic.js';
+import { dueRetries } from '../weakness.js';
 import { markDaily } from '../daily.js';
 import { nextAction, repertoireStatus } from '../myrep.js';
 
@@ -50,6 +54,7 @@ export default async function trainPage(view, ctx) {
   else if (mode === 'eye') teardown = eyeTrainer(root, ctx, () => ctx.navigate('#/train'));
   else if (mode === 'safe') teardown = safeDrill(root, ctx, () => ctx.navigate('#/train'));
   else if (mode === 'scope') teardown = scopeTrainer(root, ctx, { back: () => ctx.navigate('#/train') });
+  else if (mode === 'calc') teardown = calcTrainer(root, ctx, { back: () => ctx.navigate('#/train') });
   else if (mode === 'mistakes') teardown = mistakeRunner(root, ctx, { tag: ctx.query.tag || null }, hub);
   else hub();
   return () => teardown();
@@ -68,6 +73,7 @@ function hubView() {
     h('p.muted', 'Not sure what to do? Use Today. This is for when you want something specific.'),
     h('a.tr-pick', { href: `#/program/drill/${focus.id}` }, h('span.grow', h('b', `Your weak spot: ${focus.name.toLowerCase()}`), h('small', focus.habit)), h('span.btn.primary.small', 'Train')),
     group('Tactics',
+      row('#/train/calc', 'target', 'Calculation: find the best move', dueRetries(s).length ? `${dueRetries(s).length} you missed are due` : 'Candidates, their best reply, your follow-up'),
       row('#/train/puzzles', 'zap', 'Puzzles', `Adapts to you. Rating ${s.puzzles.rating}`),
       row('#/train/safe', 'shield', 'Safe or blunder?', 'Stop giving pieces away'),
       row('#/train/eye', 'eye', 'Checks, captures, threats', 'Train what you look for'),
@@ -144,10 +150,28 @@ function puzzleBoardUI(ctx) {
 }
 
 /* adaptive selection --------------------------------------------------- */
+/** The tactic with the worst record (at least 4 tries and under 65% solved), or null. */
+function weakTheme(puzzles) {
+  let worst = null;
+  for (const [id] of THEMES) { const t = puzzles.themes[id]; if (!t || t.attempts < 4) continue; const r = t.solved / t.attempts; if (r < 0.65 && (!worst || r < worst.r)) worst = { id, r }; }
+  return worst && worst.id;
+}
+
+/** A wrong puzzle move is remembered: the position comes back in "Your own mistakes" until you get it. */
+function rememberMiss(puzzle, fen, want, mv) {
+  if (!fen || !want) return;
+  const t = puzzle.t || [];
+  recordMiss({ source: 'puzzle', fen, best: want, played: mv.from + mv.to + (mv.promotion || ''), san: mv.san, bestSan: sanFor(fen, want), loss: 20,
+    tag: t.includes('mate') ? 'missed-mate' : t.includes('hangingPiece') ? 'missed-capture' : t.includes('defensive') ? 'allowed-tactic' : 'missed-tactic' });
+}
+
 function pickPuzzle(theme, exclude, targetShift = 0) {
   const s = store.get().puzzles;
-  const pool = withId.filter((p) => (!theme || theme.split(',').some((t) => p.t.includes(t))) && !exclude.has(p.id));
+  let pool = withId.filter((p) => (!theme || theme.split(',').some((t) => p.t.includes(t))) && !exclude.has(p.id));
   if (!pool.length) return null;
+  // learn from your results: with no theme chosen, one puzzle in three comes from the tactic you miss most
+  const weak = theme ? null : weakTheme(s);
+  if (weak && Math.random() < 0.35) { const w = pool.filter((p) => p.t.includes(weak)); if (w.length) pool = w; }
   const target = s.rating + targetShift;
   const fresh = pool.filter((p) => !s.seen[p.id]);
   const list = fresh.length ? fresh : pool.sort((a, b) => (s.seen[a.id].t - s.seen[b.id].t));
@@ -237,6 +261,7 @@ function puzzleRunner(root, ctx, cfg, back) {
     status.className = 'pz-status bad'; status.replaceChildren(icon('x', 18), `${mv.san} isn't it — try again`);
     const at = ui.state.chess.fen(), want = current.m[ui.state.idx], tried = mv.from + mv.to + (mv.promotion || '');
     info.replaceChildren(h('button.play-chip.mt-s', { onclick: () => info.replaceChildren(whyNotPanel({ ctx, fen: at, uci: tried, bestUci: want })) }, icon('eye', 14), `Why not ${mv.san}?`));
+    if (!current._failed) rememberMiss(current, at, want, mv);
     if (!current._failed) { current._failed = true; store.recordPuzzle(current.t, false, current.id, current.r); ctx.refreshChrome(); }
   });
 
@@ -307,7 +332,7 @@ function rushRunner(root, ctx, back) {
   ui.on((clean) => {
     if (!running) return;
     if (clean) { score++; scoreEl.textContent = String(score); sfx('win'); nextP(); } else { strike(); }
-  }, () => {}, () => { strike(true); });
+  }, () => {}, (mv) => { if (current) rememberMiss(current, ui.state.chess.fen(), current.m[ui.state.idx], mv); strike(true); });
   function strike(wrong) {
     strikes++; drawStrikes(); sfx('bad');
     if (strikes >= 3) return end('Three strikes');

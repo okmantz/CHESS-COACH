@@ -13,10 +13,12 @@ import { compareMoves, moveFacts, rivalsOf, dutyLine } from './explaindiff.js';
 import { replayPv } from './pvutil.js';
 import { checkSquare, engineSafe } from './chessutil.js';
 import { moveIdea, ideaSentences, pawnIdeas, freeCaptures, whyNotTake, whyNotTakeText } from './moveidea.js';
+import { parseReply, analyzeReply, replyText, replyOptionsFor, capturesOn, play } from './replies.js';
 
 const QUICK = { depth: 16, movetime: 1800 };
 const DEEP = { depth: 19, movetime: 3500 };
 const uciOfSan = (fen, san) => { try { const m = new Chess(fen).move(san); return m.from + m.to + (m.promotion || ''); } catch (e) { return null; } };
+const moveBetween = (from, to) => { try { for (const m of new Chess(from).moves({ verbose: true })) { const c = new Chess(from); c.move(m); if (c.fen().split(' ').slice(0, 2).join() === to.split(' ').slice(0, 2).join()) return m.from + m.to + (m.promotion || ''); } } catch (e) { /* ignore */ } return null; };
 const sideName = (c) => (c === 'w' ? 'White' : 'Black');
 const evalShort = (e, color) => { if (!e) return '?'; if (e.mate != null) return ((e.mate > 0) === (color === 'w') ? '#' : '-#') + Math.abs(e.mate); const v = (color === 'w' ? e.cp : -e.cp) / 100; return (v > 0 ? '+' : '') + v.toFixed(1); };
 const ul = (items) => (items && items.length ? h('ul', items.map((t) => h('li', t))) : null);
@@ -31,8 +33,11 @@ const ul = (items) => (items && items.length ? h('ul', items.map((t) => h('li', 
 export function askCoach(o) {
   const { ctx, board } = o;
   let alive = true, busy = false, saved = null;
+  let focus = null, focusAt = null;   // the move we are talking about {fen, uci, pv}, and the position it was asked in
+  const setFocus = (f) => { focus = f; focusAt = (o.getFens() || [])[0] || null; };
+  const learner = () => (o.getSide ? o.getSide() : null);
   const engine = () => ctx.engine();
-  const input = h('input', { type: 'text', placeholder: 'Ask anything: "why Rfc8 and not Rac8?", "why this move?"', 'aria-label': 'Ask the coach', enterkeyhint: 'send', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+  const input = h('input', { type: 'text', placeholder: 'Ask anything: "why can\'t they take it?", "what if they play Nxe4?"', 'aria-label': 'Ask the coach', enterkeyhint: 'send', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
   const chips = h('div.askcoach-chips');
   const log = h('div.askcoach-log');
   const back = h('button.btn.small.hidden', { type: 'button', onclick: () => restore() }, icon('undo', 14), 'Back to the position');
@@ -71,6 +76,7 @@ export function askCoach(o) {
     try { if (!engineSafe(fen)) throw new Error('unsafe'); r = await go(fen, { multipv: 2, searchmoves: [a, b], ...DEEP }); } catch (e) { r = null; }
     if (!alive) return;
     const facts = compareMoves(fen, a, b);
+    setFocus({ fen, uci: a, pv: (r && (r.lines.find((l) => l && l.pv[0] === a) || {}).pv) || [a] });
     const ls = r ? r.lines.filter(Boolean) : [];
     const la = ls.find((l) => l.pv[0] === a), lb = ls.find((l) => l.pv[0] === b);
     let bestUci = null, loss = null;
@@ -132,6 +138,7 @@ export function askCoach(o) {
     const L = best && mine ? effectiveLoss(best.white, mine.white, color) : null;
     const v = L ? verdict(L.loss) : null;
     const isTop = best && best.pv[0] === uci;
+    setFocus({ fen, uci, pv: mine ? mine.pv : [uci] });
     const f = moveFacts(fen, uci);
     const ins = moveInsight(fen, uci);
     const said = ins ? narrateInsight(ins, { max: 3 }) : [];
@@ -141,10 +148,12 @@ export function askCoach(o) {
       const gap = mine ? effectiveLoss(l.white, mine.white, color) : null;
       const af = moveFacts(fen, l.pv[0]);
       const rep = mine && mine.pv[1] ? sanOf(afterFen(fen, uci), mine.pv[1]) : null;
-      const diff = gap && mine && l.white ? (color === 'w' ? l.white.cp - mine.white.cp : mine.white.cp - l.white.cp) : null;
+      const diff = gap && mine && l.white && l.white.cp != null && mine.white.cp != null ? (color === 'w' ? l.white.cp - mine.white.cp : mine.white.cp - l.white.cp) : null;
       const note = diff != null && Math.abs(diff) < 25 ? 'about the same' : diff != null && diff > 0 ? `${(diff / 100).toFixed(1)} pawns better for you` : diff != null ? `${(-diff / 100).toFixed(1)} pawns worse for you` : '';
       return h('li', h('b', asan), note ? ` (${note})` : '', af && af.gains[0] ? ` — ${af.gains[0]}` : '', rep && diff != null && diff > 25 ? '' : '');
     });
+    const takers = (() => { const a = play(fen, [uci]); return a ? capturesOn(a.fen, a.moves[0].to) : []; })();
+    const takeBox = takers.length ? h('div', h('div.ac-wait', icon('cpu', 14), ` They can take it with ${takers[0].san}. Checking why that is or is not a problem…`)) : null;
     const pi = pawnIdeas(fen, uci);
     const pawnBox = pi.does.length || pi.costs.length ? h('div', h('b', 'What the pawn move is for'), ul([...pi.does.map((x) => 'It ' + x.replace(/^it /, '') + '.'), ...pi.costs.map((x) => 'The cost: ' + x + '.')])) : null;
     const ideaBox = h('div', h('div.ac-wait', icon('cpu', 14), ' Checking what it stops and prepares…'));
@@ -157,6 +166,7 @@ export function askCoach(o) {
       v ? h('span.ac-verdict', { class: isTop || v.tone === 'agree' ? 'good' : v.tone === 'close' ? 'warn' : 'bad' }, isTop ? 'Top choice' : v.label) : null,
       said.length ? h('p', said.join(' ')) : null,
       pos ? h('p', pos) : null,
+      takeBox,
       f && f.gains.length ? h('div', h('b', 'What it does'), ul(f.gains.map((x) => x.charAt(0).toUpperCase() + x.slice(1) + '.'))) : null,
       f && f.costs.length ? h('div', h('b', 'What it gives up'), ul(f.costs.map((x) => x.charAt(0).toUpperCase() + x.slice(1) + '.'))) : null,
       mine ? h('p', h('b', 'Engine: '), `${evalShort(mine.white, color)} (${evalWords(mine.white, color)}). `, mine.pv.length > 1 ? `The line: ${pvToSan(fen, mine.pv, 6)}.` : '') : null,
@@ -166,8 +176,19 @@ export function askCoach(o) {
       pawnBox,
       ideaBox,
       free.length ? h('div.ac-actions', free.slice(0, 2).map((c) => h('button.btn.small', { type: 'button', onclick: () => whyNot(`Why not ${c.san}?`, fen, c.uci, uci) }, icon('search', 14), `Why not ${c.san}?`))) : null,
+      h('div.ac-actions',
+        h('button.btn.small', { type: 'button', onclick: () => theirReplies('What can they do about it?', { fen, prefix: [], uci }) }, icon('swords', 14), 'Their best replies'),
+        takers.slice(1, 3).map((c) => h('button.btn.small', { type: 'button', onclick: () => answerReply(`What if ${c.san}?`, { kind: 'reply', fen, prefix: [], uci, reply: c.uci, replySan: c.san }) }, `What if ${c.san}?`))),
       h('div.ac-actions', mine ? lineBtn('See the line', fen, mine.pv) : null,
         best && !isTop ? lineBtn(`Engine prefers ${sanOf(fen, best.pv[0])}`, fen, best.pv) : null));
+    if (takeBox) {
+      try {
+        const res = await analyzeReply(await engine(), { fen, prefix: [], uci, reply: takers[0].uci }, { depth: 16, movetime: 1500 });
+        if (!alive) return;
+        if (res) takeBox.replaceChildren(h('b', `Can they just take it with ${res.replySan}?`), ...replyText(res, { learner: learner() }).paragraphs.map((x) => h('p', x)), stepper(res.fen, res.fullPv));
+        else takeBox.remove();
+      } catch (e) { takeBox.remove(); }
+    }
     // what the move stops and prepares: two null-move searches (see js/moveidea.js), shown when they finish
     try {
       const e = await engine();
@@ -197,6 +218,56 @@ export function askCoach(o) {
       h('p', whyNotTakeText(r, sideName(color))),
       r.steps && r.steps.length ? h('div', h('b', `The line after ${capSan}`), h('ol', r.steps.map((s1) => h('li', h('b', s1.san), s1.text ? ` — ${s1.text}` : '')))) : null,
       h('div.ac-actions', lineBtn(`${capSan} line`, fen, r.capture.pv), r.played ? lineBtn(`${r.played.san} line`, fen, r.played.pv) : null));
+  }
+
+  /** Move chips for a line: tap any move to see that position on the board. */
+  function stepper(fen, pv, max = 9) {
+    const chess = new Chess(fen);
+    const sans = [];
+    for (const u of (pv || []).slice(0, max)) { try { sans.push(chess.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }).san); } catch (e) { break; } }
+    if (!sans.length) return null;
+    return h('div.ac-actions.ac-steps', h('span.xs.muted', 'Step through: '), sans.map((s, i) => h('button.chip', { type: 'button', onclick: () => preview(fen, pv, i) }, s)));
+  }
+
+  /** "Why can't Black play Nxe4?": their reply, checked by the engine, with the line that answers it. */
+  async function answerReply(q, ask1) {
+    if (ask1.kind === 'illegal') { push(q, h('h4', `${ask1.token}?`), h('span.ac-verdict.good', 'Not possible'), h('p', ask1.why), h('div.ac-actions', h('button.btn.small', { type: 'button', onclick: () => theirReplies('So what can they do?', ask1) }, 'What can they do instead?'))); return; }
+    if (ask1.kind === 'options') return theirReplies(q, ask1);
+    if (ask1.kind === 'nocapture') {
+      push(q, h('h4', 'Can they take it?'), h('span.ac-verdict.good', 'No'),
+        h('p', ask1.piece ? `Nothing of theirs can legally take the ${({ p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' })[ask1.piece]} on ${ask1.square} after this move.` : 'There is nothing there for them to take.'),
+        h('div.ac-actions', h('button.btn.small', { type: 'button', onclick: () => theirReplies('So what can they do?', ask1) }, 'What can they do instead?')));
+      return;
+    }
+    const node = waiting(q, `Playing out ${ask1.replySan}…`);
+    let res = null;
+    try { res = await analyzeReply(await engine(), ask1, DEEP.depth ? { depth: DEEP.depth - 2, movetime: 2500 } : undefined); } catch (e) { res = null; }
+    if (!alive) return;
+    const t = replyText(res, { learner: learner() });
+    if (!res) { replace(node, h('p', t.paragraphs[0])); return; }
+    setFocus({ fen: res.fen, uci: res.myUci, pv: res.fullPv });
+    replace(node,
+      h('h4', `After ${res.mySan}, what about ${res.replySan}?`),
+      h('span.ac-verdict', { class: t.tone }, t.title),
+      ...t.paragraphs.map((x) => h('p', x)),
+      res.steps.length ? h('ol', res.steps.map((s1) => h('li', h('b', s1.san), s1.text ? ` — ${s1.text}` : ''))) : null,
+      stepper(res.fen, res.fullPv),
+      h('div.ac-actions', h('button.btn.small', { type: 'button', onclick: () => theirReplies('What else can they try?', { fen: res.fen, prefix: [], uci: res.myUci }) }, 'What else can they try?')));
+  }
+
+  /** Their strongest answers to a move, side by side. */
+  async function theirReplies(q, at) {
+    const end = play(at.fen, [...(at.prefix || []), at.uci]);
+    if (end && end.chess.isGameOver()) { push(q, h('h4', 'There is no reply'), h('p', end.chess.isCheckmate() ? `${end.moves[end.moves.length - 1].san} is checkmate: they cannot take anything or move anywhere.` : 'The game is over after that move.')); return; }
+    const node = waiting(q, 'Looking at their best answers…');
+    let res = null;
+    try { res = await replyOptionsFor(await engine(), at, { depth: DEEP.depth - 3, movetime: 2500 }); } catch (e) { res = null; }
+    if (!alive) return;
+    if (!res || !res.options.length) { replace(node, h('p', 'There is no reply to check here (the game may be over, or the engine is busy).')); return; }
+    const full = play(at.fen, at.prefix || []).fen;
+    replace(node,
+      h('h4', `Their best answers to ${res.mySan}`),
+      h('ol', res.options.map((x) => h('li', h('b', x.san), ` — ${x.words}. `, h('div.xs.muted', x.line), stepper(full, [at.uci, ...x.pv], 7)))));
   }
 
   function plans(q, fen) {
@@ -230,9 +301,27 @@ export function askCoach(o) {
     for (const fen of fens) { const mv = movesInText(text, fen); if (mv.length && (!best || mv.length > best.mv.length)) best = { fen, mv }; if (best && best.mv.length >= 2) break; }
     return best || { fen: fens[0] || null, mv: [] };
   }
+  /** The moves a question about "their reply" can refer to, most likely first. */
+  async function replyContexts() {
+    const fens = (o.getFens() || []).filter(Boolean);
+    const list = [];
+    if (focus && focusAt === (fens[0] || null)) list.push(focus);
+    // the move that led here, so "why didn't they just take it?" works after it has been played
+    if (fens.length > 1) { const u = moveBetween(fens[1], fens[0]); if (u) list.push({ fen: fens[1], uci: u }); }
+    for (const b of (o.getBook ? o.getBook() : [])) list.push({ fen: b.fen, uci: b.uci });
+    if (!list.length && fens[0] && engineSafe(fens[0])) {
+      try { const r = await go(fens[0], { multipv: 1, ...QUICK }); if (r.lines[0]) list.push({ fen: fens[0], uci: r.lines[0].pv[0], pv: r.lines[0].pv }); } catch (e) { /* no engine */ }
+    }
+    return list;
+  }
+  async function replyQuestion(text) {
+    try { return parseReply(text, await replyContexts(), { learner: learner() }); } catch (e) { return null; }
+  }
   async function ask(text) {
     if (busy) return; busy = true;
     try {
+      const reply = await replyQuestion(text);
+      if (reply) return await answerReply(text, reply);
       const { fen, mv } = resolve(text);
       if (!fen) { push(text, h('p', 'Pick a position on the board first.')); return; }
       const book = (o.getBook ? o.getBook() : []).filter((b) => b.fen === fen);
@@ -282,11 +371,11 @@ export function askCoach(o) {
     }
     const at = fens[0];
     if (at && book[0] && book[0].fen === at) { const fc = freeCaptures(at, { exclude: [book[0].uci] })[0]; if (fc) items.unshift([`Why not ${fc.san}?`, `why not take with ${fc.san}?`]); }
-    items.push(['What is the plan?', 'what is the plan?'], ['What does he threaten?', 'what does he threaten?']);
-    chips.replaceChildren(...items.slice(0, 5).map(([label, q]) => h('button.chip', { type: 'button', onclick: () => ask(q) }, label)));
+    items.push(['Their best reply?', 'what is their best reply?'], ['Can they take it?', 'can\'t they just take it?'], ['What is the plan?', 'what is the plan?'], ['What does he threaten?', 'what does he threaten?']);
+    chips.replaceChildren(...items.slice(0, 6).map(([label, q]) => h('button.chip', { type: 'button', onclick: () => ask(q) }, label)));
     void fens;
   }
   refresh();
 
-  return { el, refresh, ask, restore, whyMove: (fen, uci, q = null) => whyMove(q, fen, uci), compare: (fen, a, b, q = null) => compare(q, fen, a, b), whyNot: (fen, cap, played, q = null) => whyNot(q, fen, cap, played), bestMove: (fen, q = null) => bestMove(q, fen), plans: (fen, q = null) => plans(q, fen), threats: (fen, q = null) => threats(q, fen), destroy: () => { alive = false; restore(); } };
+  return { el, refresh, ask, restore, setFocus, theirReplies: (at, q = null) => theirReplies(q, at), whyMove: (fen, uci, q = null) => whyMove(q, fen, uci), compare: (fen, a, b, q = null) => compare(q, fen, a, b), whyNot: (fen, cap, played, q = null) => whyNot(q, fen, cap, played), bestMove: (fen, q = null) => bestMove(q, fen), plans: (fen, q = null) => plans(q, fen), threats: (fen, q = null) => threats(q, fen), destroy: () => { alive = false; restore(); } };
 }

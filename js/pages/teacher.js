@@ -6,6 +6,7 @@ import * as llm from '../llm.js';
 import { h, icon, modal, toast } from '../ui.js';
 import { Board } from '../board.js';
 import { createTalk } from '../talkcoach.js';
+import { parseReply, analyzeReply } from '../replies.js';
 import { movesInText, evalWords } from '../talklogic.js';
 import { legalTargetsFor, checkSquare, engineSafe, gameOverReason } from '../chessutil.js';
 import { judgeMove } from '../judge.js';
@@ -119,6 +120,11 @@ export default async function teacher(view, ctx) {
       const x = await engine.go({ fen, multipv: 1, depth: 16, movetime: 1500, searchmoves: [m.uci] });
       if (x.lines[0]) extra.push(`Student mentions ${m.san}: best continuation ${pvToSan(fen, x.lines[0].pv, 8)} (${evalWords(x.lines[0].white, me)})`);
     }
+    const reply = parseReply(text, r.lines.filter(Boolean).slice(0, 1).map((l) => ({ fen, uci: named[0] ? named[0].uci : l.pv[0] })), { learner: me });
+    if (reply && reply.kind === 'reply') {
+      const x = await analyzeReply(engine, reply, { depth: 16, movetime: 1500 });
+      if (x) extra.push(`Student asks about the reply ${x.replySan} to ${x.mySan}: ${x.line} (${evalWords(x.eval, me)}); their best reply is ${x.bestSan}`);
+    } else if (reply && reply.kind === 'illegal') extra.push(`Student asks about ${reply.token}, which is impossible: ${reply.why}`);
     return [`ENGINE FACTS`, `FEN: ${fen}`, `Student plays ${me === 'w' ? 'White' : 'Black'} and it is ${chess.turn() === me ? 'their' : 'the opponent\'s'} move.`,
       item.playedSan && fen === item.fen ? `In the real game they played ${sanOf(fen, item.played)}, which lost about ${item.loss}% winning chances.` : '',
       `Top lines: ${lines.join(' | ')}`, ...extra].filter(Boolean).join('\n');

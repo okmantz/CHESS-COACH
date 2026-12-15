@@ -158,3 +158,12 @@ body:not(.in-shuffle) .learn-actions > .row > .btn.primary { flex-grow: 2; }
 .scope-lesson li { margin-bottom: 6px; }
 .ex-points li.missed { color: var(--bad, #ff6b6b); }
 @media (max-width: 420px) { .scope-rail .ccta-pill span { display: none; } }
+
+/* opponent replies: step through a line move by move */
+.ac-steps { flex-wrap: wrap; align-items: center; gap: 4px; }
+.ac-steps .chip { padding: 4px 9px; }
+
+/* calculation trainer: one card per candidate */
+.calc-row { border: 1px solid var(--line, rgba(128,128,128,.28)); border-left-width: 4px; border-radius: 10px; padding: 8px 10px; margin-top: 8px; }
+.calc-row.good { border-left-color: var(--good, #5fc88f); }
+.calc-row.bad { border-left-color: var(--bad, #ff6b6b); }

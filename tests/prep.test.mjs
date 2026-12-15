@@ -166,25 +166,34 @@ test('prep: every stage has one start button that opens its first unfinished ste
   P.endRun();
 });
 
-test('prep: every new run deals different Key lines, and they all get their turn', () => {
+test('prep: each opening deals 2 / 3 / 5 Key lines from a shuffled bag, and all five come round before any repeats', () => {
   P.setPicks('w', ['italian']); P.setPicks('b', ['sicilian', 'french']);
   const list = P.tournamentList();
-  for (const mode of ['warmup', 'quick', 'full']) {
-    let last = [];
-    const seen = new Set();
-    for (let i = 0; i < 9; i++) {
+  for (const [mode, per] of [['warmup', 2], ['quick', 3], ['full', 5]]) {
+    const history = Object.fromEntries(list.map((c) => [c.id, []]));
+    let last = '';
+    for (let i = 0; i < 10; i++) {
       P.startRun(mode);
-      const ids = P.stageItems('open', mode, list).map((x) => x.id);
-      assert.notDeepEqual(ids.slice().sort(), last.slice().sort(), `${mode}: same set twice in a row`);
-      if (mode !== 'full') assert.ok(ids.every((x) => !last.includes(x)), `${mode}: a line repeated straight away`);
-      ids.forEach((x) => seen.add(x));
-      // the set does not change under you while the run is open
+      const items = P.stageItems('open', mode, list);
+      for (const c of list) {
+        const mine = items.filter((x) => x.course.id === c.id).map((x) => x.key);
+        assert.equal(mine.length, per, `${mode}: ${per} lines of ${c.id}`);
+        assert.equal(new Set(mine).size, per);
+        history[c.id].push(...mine);
+      }
+      const ids = items.map((x) => x.id);
+      assert.notEqual(ids.join(), last, `${mode}: same order twice in a row`);
       P.ensureSession();
-      assert.deepEqual(P.stageItems('open', mode, list).map((x) => x.id), ids);
-      last = ids;
+      assert.deepEqual(P.stageItems('open', mode, list).map((x) => x.id), ids, 'the set does not change under you');
+      last = ids.join();
     }
-    assert.equal(seen.size, list.length * 5, `${mode}: every Key line comes round`);
+    // warm-up: the first two sessions never share a line (1-2, then 3-4)
+    if (mode === 'warmup') for (const c of list) assert.equal(new Set(history[c.id].slice(0, 4)).size, 4);
   }
+  // the bag itself: five different lines in every block of five
+  const bags = {}, prev = {}, seen = [];
+  for (let i = 0; i < 10; i++) seen.push(...P.dealLines('warmup', [list[0]], bags, prev).map((d) => d.key));
+  for (let i = 0; i + 5 <= seen.length; i += 5) assert.equal(new Set(seen.slice(i, i + 5)).size, 5);
   P.endRun();
 });
 
@@ -196,6 +205,7 @@ test('prep: going again after finishing the openings deals new lines and clears 
   assert.equal(P.stageStatus('open', 'warmup', list).complete, true);
   P.redeal('warmup');
   const next = P.stageItems('open', 'warmup', list);
-  assert.ok(next.every((i) => !i.checked && !first.some((f) => f.id === i.id)));
+  assert.ok(next.every((i) => !i.checked));
+  assert.notDeepEqual(next.map((i) => i.id).sort(), first.map((i) => i.id).sort());
   P.endRun();
 });

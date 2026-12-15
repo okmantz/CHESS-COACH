@@ -24,11 +24,14 @@ import { coachPanel } from '../coachpanel.js';
 import { continuePlay } from './continueplay.js';
 import { recordMiss, result, noteTraining } from '../adapt.js';
 import { play as sfx } from '../sound.js';
+import { bestMoveFlow } from './calcflow.js';
+import { DEPTH_CHOICES, checkMove, moveKind } from '../calclogic.js';
+import { logSkill, addRetry, gradeRetry, dueRetries } from '../weakness.js';
 import { threatIsReal, threatOptions, gradeThreat, choiceWords } from '../thinking.js';
 import {
   SCOPE, LETTERS, STAGES, emptyScope, recordScope, letterRates, weakestLetter, gameLeaks, stageProgress, currentStage, pickScopePosition,
   scopeSummaryText, safetyFacts, gradeLoose, forcingMoves, keyForcing, gradeForcing, bestIsTactic, objectiveOptions, gradeObjective,
-  pieceFacts, gradePiece, replyOptions, gradeReply, isEndgame,
+  pieceFacts, gradePiece, isEndgame,
 } from '../scope.js';
 
 const SIDE = { w: 'White', b: 'Black' };
@@ -83,6 +86,10 @@ export function scopeTrainer(root, ctx, { back } = {}) {
         h('div.small.muted', `${SCOPE[leaks.top].letter}: ${SCOPE[leaks.top].short} The drill below uses positions from those games first.`),
         h('button.btn.small.mt-s', { type: 'button', onclick: () => run({ letter: leaks.top }) }, icon('target', 14), `Drill ${SCOPE[leaks.top].letter}: 5 positions`))
         : h('div.card.small.muted', 'Import your games and SCOPE will take positions from your own mistakes and show which letter costs you the most. ', h('a', { href: '#/coach?import=1' }, 'Import games')),
+      h('div.card', h('b', 'Your move: how deep do you calculate?'),
+        h('div.chips.mt-s', DEPTH_CHOICES.map((d) => h('button.chip', { type: 'button', class: d.id === (s.settings.calcDepth || 'deep') ? 'active' : '', onclick: () => { store.update((x) => { x.settings.calcDepth = d.id; }); home(); } }, d.label))),
+        h('div.xs.muted.mt-s', DEPTH_CHOICES.find((d) => d.id === (s.settings.calcDepth || 'deep')).text),
+        h('a.btn.small.mt-s', { href: '#/train/calc' }, icon('target', 14), 'Calculation trainer: best move only')),
       h('h3', 'The five questions'),
       h('div.scope-letters', LETTERS.map(letterCard)),
       summary.length ? h('div.card.small', h('b', 'What your answers show'), h('ul.plain', summary.map((t) => h('li', t)))) : null,
@@ -174,9 +181,9 @@ function session(root, ctx, { stage = null, letter = null, n = 5, onExit, onSwit
   const set = store.get().settings;
   const st = stage ? STAGES.find((x) => x.id === stage) : null;
   let alive = true, token = 0, pos = null, chess = null, phase = 'idle', res = {}, info = null, forcing = null, coach = null, stopPlay = null;
-  let done = 0, lastId = null, myMove = null, tried = 0, results = [], cctaPick = null;
+  let done = 0, lastId = null, myMove = null, results = [], cctaPick = null, flow = null, deepBest = null, replyInput = null, retried = new Set();
   const board = new Board(h('div'), { coords: set.coords, legalDots: set.legalDots, animate: set.animations, autoQueen: true, interactive: false,
-    canSelect: (sq) => (phase === 'ccta' || phase === 'move') && !!chess.get(sq) && chess.get(sq).color === chess.turn(),
+    canSelect: (sq) => (phase === 'ccta' || phase === 'enemy') && !!chess.get(sq) && chess.get(sq).color === chess.turn(),
     legalTargets: (sq) => legalTargetsFor(chess, sq), onMove: (m) => onBoardMove(m) });
   const tag = h('span.tag.accent', '');
   const status = h('div.small.muted');
@@ -202,15 +209,16 @@ function session(root, ctx, { stage = null, letter = null, n = 5, onExit, onSwit
   const drawRail = (at) => rail.replaceChildren(...LETTERS.map((k) => h('div.ccta-pill', { class: k === at ? 'on' : res[k] != null ? 'done' : '' },
     h('b', SCOPE[k].letter), h('span', SCOPE[k].name), res[k] == null ? (letter && letter !== k ? h('i', '·') : null) : h('i', res[k] ? '✓' : '✗'))));
   const endPlay = () => { if (stopPlay) { try { stopPlay(); } catch (e) { console.warn(e); } stopPlay = null; } };
+  const endFlow = () => { if (flow) { flow.destroy(); flow = null; } };
   const closeCoach = () => { if (coach) { try { coach.close(true); } catch (e) { /* closed */ } coach = null; } };
-  function cleanup() { if (!alive) return; alive = false; token++; endPlay(); closeCoach(); board.destroy(); document.body.classList.remove('in-learn'); }
+  function cleanup() { if (!alive) return; alive = false; token++; endPlay(); closeCoach(); endFlow(); board.destroy(); document.body.classList.remove('in-learn'); }
 
   /* ------------------------------------------------------------------ engine (all optional) */
   async function engine() { return withTimeout(ctx.engine(), 20000, 'Loading the engine'); }
   async function analyse(fen, color) {
     if (!engineSafe(fen)) return null;
     const e = await engine();
-    const r = await withTimeout(e.go({ fen, depth: 14, movetime: 1500, multipv: 3 }), 12000);
+    const r = await withTimeout(e.go({ fen, depth: 17, movetime: 2500, multipv: 3 }), 15000);
     const lines = r.lines || [];
     const out = { lines, best: lines[0] ? lines[0].pv[0] : null, eval: lines[0] ? lines[0].white : null, threat: null };
     const pf = passFen(fen);
@@ -227,7 +235,7 @@ function session(root, ctx, { stage = null, letter = null, n = 5, onExit, onSwit
     if (a && a.lines.length) { const top = a.lines[0].white; for (const l of a.lines) if (effectiveLoss(top, l.white, me()).loss <= 3) good.add(l.pv[0]); }
     return [...good];
   }
-  const bestOf = (a) => (a && a.best) || pos.best;
+  const bestOf = (a) => deepBest || (a && a.best) || pos.best;
 
   /* ------------------------------------------------------------------ positions */
   function next(skipped = false) {
@@ -238,15 +246,19 @@ function session(root, ctx, { stage = null, letter = null, n = 5, onExit, onSwit
   }
   function newPosition() {
     const my = ++token;
-    endPlay(); closeCoach();
+    endPlay(); closeCoach(); endFlow();
+    deepBest = null; replyInput = null;
     const s = store.get();
     const rec = record();
-    pos = pickScopePosition({ stage: stage || (letter === 'objective' || letter === 'piece' ? 'targets' : letter === 'ccta' ? 'vision' : currentStage(rec)), bank: TRAINBANK, mistakes: s.mistakes || [], rating: ratingOf(s), weak: weakestLetter(rec), seen: rec.seen || {}, lastId, letter });
+    // every other position is one you got wrong before (when one is due)
+    const due = done % 2 === 0 ? dueRetries(s).find((x) => x.source === 'scope' && !retried.has(x.fen)) : null;
+    if (due) retried.add(due.fen);
+    pos = due ? { id: `retry:${due.fen}`, fen: due.fen, color: due.fen.split(' ')[1], best: due.best, also: due.also || [], endgame: isEndgame(due.fen), source: 'A position you missed before' } : pickScopePosition({ stage: stage || (letter === 'objective' || letter === 'piece' ? 'targets' : letter === 'ccta' ? 'vision' : currentStage(rec)), bank: TRAINBANK, mistakes: s.mistakes || [], rating: ratingOf(s), weak: weakestLetter(rec), seen: rec.seen || {}, lastId, letter });
     if (!pos) { show(h('div.card', h('b', 'No positions available right now.'))); bar(btn('Back', exit, '.primary.grow')); return; }
     lastId = pos.id;
     chess = new Chess(pos.fen);
     res = { safety: null, ccta: null, objective: null, piece: null, enemy: null, move: null };
-    info = null; forcing = null; myMove = null; tried = 0;
+    info = null; forcing = null; myMove = null;
     board.flip(pos.color); board.setInteractive(false); resetBoard();
     tag.textContent = `${letter ? `${SCOPE[letter].letter} drill` : st ? st.name : 'SCOPE'} · ${done + 1}/${n}`;
     status.textContent = `${pos.source}. ${SIDE[pos.color]} to move.${pos.endgame ? ' Endgame: two extra questions under O.' : ''}`;
@@ -530,100 +542,79 @@ function session(root, ctx, { stage = null, letter = null, n = 5, onExit, onSwit
     bar(btn('Play your move', () => moveStep(my), '.primary.grow', 'right'), skipBtn());
   }
 
-  /* ------------------------------------------------------------------ your move, then E: the enemy reply */
+  /* ------------------------------------------------------------------ your move: candidates, their reply on the board, verdict */
   function moveStep(my) {
     if (my !== token) return;
     phase = 'move';
     drawRail('enemy');
     resetBoard();
-    board.setInteractive(true);
-    show(h('div.card', h('div.eyebrow', 'Your move'), h('h3.m0', tried ? 'Choose again' : 'Play the move SCOPE points to'),
-      h('p.small', 'Play it on the board. It is not final yet: first you will name their best answer.')));
-    bar(skipBtn());
+    endFlow();
+    const depth = DEPTH_CHOICES.find((d) => d.id === (store.get().settings.calcDepth || 'deep')) || DEPTH_CHOICES[1];
+    flow = bestMoveFlow({ ctx, board, pos, plies: depth.plies, show, bar, source: 'scope', alive: () => alive && my === token,
+      tag: res.safety === false ? 'hung-piece' : res.ccta === false ? 'missed-capture' : undefined,
+      after: () => [skipBtn()],
+      onDone: (r) => {
+        if (my !== token) return;
+        if (r) {
+          myMove = { uci: r.chosen, san: r.chosenSan };
+          deepBest = r.best;
+          res.move = r.ok;
+          if (r.replyRight != null) res.enemy = r.replyRight;
+          drawRail(null);
+        }
+        bar(btn('See the SCOPE summary', async () => { const a2 = await info; if (my === token) summary(my, a2, r ? r.loss : null); }, '.primary.grow', 'right'));
+      } });
   }
   function onBoardMove(m) {
     if (phase === 'ccta' && cctaPick) return cctaPick(m);
-    if (phase !== 'move') return false;
-    let mv; try { mv = new Chess(pos.fen).move({ from: m.from, to: m.to, promotion: m.promotion }); } catch (e) { return false; }
-    if (!mv) return false;
-    myMove = { uci: uciOf(mv), san: mv.san, verbose: mv };
-    phase = 'enemy-wait';
+    if (phase !== 'enemy') return false;
+    let mv; try { mv = new Chess(chess.fen()).move({ from: m.from, to: m.to, promotion: m.promotion }); } catch (e) { return false; }
+    if (!mv || !replyInput) return false;
+    const take = replyInput; replyInput = null; phase = 'enemy-done';
     board.setInteractive(false);
-    const my = token;
-    setTimeout(() => enemyStep(my), 120);
+    setTimeout(() => take(mv), 80);
     return true;
   }
-  async function enemyStep(my, { drill = false } = {}) {
+  /** E on its own: a move is given, and you PLAY their best answer on the board (no multiple choice). */
+  async function enemyStep(my) {
     if (my !== token) return;
     drawRail('enemy');
-    const after = new Chess(pos.fen); after.move(myMove.verbose ? { from: myMove.verbose.from, to: myMove.verbose.to, promotion: myMove.verbose.promotion } : { from: myMove.uci.slice(0, 2), to: myMove.uci.slice(2, 4), promotion: myMove.uci[4] });
-    const fenAfter = after.fen();
-    board.setPosition(fenAfter, { check: checkSquare(after) });
-    if (after.isGameOver()) { res.enemy = null; return verdict(my, fenAfter, null, after.isCheckmate() ? 'Checkmate. No reply exists.' : 'The game is over after this move.'); }
-    show(h('div.card', head('enemy', 'What is their best answer?'), spinner('Thinking about their replies…')));
-    bar(skipBtn());
-    let rep = null;
-    try { const e = await engine(); rep = engineSafe(fenAfter) ? await withTimeout(e.go({ fen: fenAfter, depth: 13, movetime: 1300, multipv: 3 }), 12000) : null; } catch (er) { console.warn(er); rep = null; }
-    if (!alive || my !== token) return;
-    if (!rep || !rep.lines || !rep.lines.length) {
-      res.enemy = null;
-      show(h('div.card', head('enemy', 'Enemy reply'), h('p.small', `The engine is not available, so I cannot check this one. Before you let go of ${myMove.san}, run their checks, captures and threats in your head.`)));
-      bar(drill ? nextBtn() : btn('See the summary', () => summary(my, null, null), '.primary.grow', 'right'), skipBtn());
-      return;
-    }
-    const top = rep.lines[0];
-    const bestReply = top.pv[0];
-    const goodReplies = rep.lines.filter((l) => effectiveLoss(top.white, l.white, them()).loss <= 3).map((l) => l.pv[0]);
-    const opts = replyOptions(fenAfter, bestReply);
+    const after1 = new Chess(pos.fen); after1.move({ from: myMove.uci.slice(0, 2), to: myMove.uci.slice(2, 4), promotion: myMove.uci[4] });
+    const fenAfter = after1.fen();
+    chess = after1;
+    board.clearOverlays();
+    board.setPosition(fenAfter, { lastMove: { from: myMove.uci.slice(0, 2), to: myMove.uci.slice(2, 4) }, check: checkSquare(chess) });
+    if (after1.isGameOver()) { chess = new Chess(pos.fen); res.enemy = null; saveResult(); show(h('div.card', head('enemy', 'Enemy reply'), h('p', after1.isCheckmate() ? 'Checkmate. No reply exists.' : 'The game is over after this move.'))); bar(revealBtn(my), nextBtn()); return; }
     phase = 'enemy';
-    const pick = (o) => {
-      if (my !== token || phase !== 'enemy') return;
-      phase = 'enemy-done';
-      const right = gradeReply(o.uci, goodReplies);
-      if (!tried || res.enemy == null) res.enemy = right;   // the first answer counts
-      sfx(right ? 'good' : 'bad');
-      drawRail('enemy');
-      verdict(my, fenAfter, { top, bestReply, right, picked: o }, null, drill);
-    };
-    show(h('div.card', head('enemy', 'What is their best answer?'),
-      h('p.small', drill ? `Say you play ${myMove.san}. Before you let go of the piece: what is ${SIDE[them()]}'s best reply?` : `You chose ${myMove.san}. Before you let go of the piece: what is ${SIDE[them()]}'s best reply?`),
-      h('div.chips.mt-s', opts.map((o) => h('button.chip', { type: 'button', onmouseenter: () => board.setArrows([{ from: o.uci.slice(0, 2), to: o.uci.slice(2, 4), color: AMBER, opacity: 0.8 }]), onclick: () => pick(o) }, o.san)))));
-    bar(skipBtn());
+    board.setInteractive(true);
+    replyInput = (mv) => judgeReply(my, fenAfter, mv);
+    show(h('div.card', head('enemy', `Be ${SIDE[them()]}: play their best answer`),
+      h('p.small', `${myMove.san} has been played. Move their piece: the reply you would be most afraid of. Checks first, then captures, then threats.`)));
+    bar(btn('I cannot see it', () => { replyInput = null; phase = 'enemy-done'; board.setInteractive(false); judgeReply(my, fenAfter, null); }), skipBtn());
   }
-  async function verdict(my, fenAfter, r, overText = null, drill = false) {
-    const a = await info;
+  async function judgeReply(my, fenAfter, mv) {
+    show(h('div.card', head('enemy', 'Enemy reply'), spinner('Checking their strongest answer…')));
+    bar(skipBtn());
+    let r = null;
+    try {
+      const e = await engine();
+      if (engineSafe(fenAfter)) r = await withTimeout(checkMove(e, fenAfter, mv ? uciOf(mv) : (await e.go({ fen: fenAfter, depth: 12, movetime: 800, multipv: 1 })).bestmove), 25000, 'Checking');
+    } catch (er) { console.warn(er); r = null; }
     if (!alive || my !== token) return;
-    const best = bestOf(a);
-    let loss = null;
-    if (myMove.uci === best) loss = 0;
-    else if (a && a.eval && r && r.top) loss = Math.max(0, effectiveLoss(a.eval, r.top.white, me()).loss);
-    const words = loss != null ? choiceWords(loss) : null;
-    if (!drill) res.move = loss != null ? loss <= 6 : null;
-    const kids = [head('enemy', 'Enemy reply')];
-    if (overText) kids.push(h('p', h('b', overText)));
-    if (r) {
-      const replySan = sanOf(fenAfter, r.bestReply);
-      board.setArrows([{ from: r.bestReply.slice(0, 2), to: r.bestReply.slice(2, 4), color: RED, opacity: 0.85 }]);
-      const line = narrateLine(fenAfter, r.top.pv.slice(0, 4), { max: 4 });
-      kids.push(h('div', h('span.tag', { class: r.right ? 'good' : 'bad' }, r.right ? 'Right' : 'Not quite'), ' ', h('b', `Their best answer is ${replySan}.`), r.right || r.picked.uci === r.bestReply ? '' : ` You expected ${r.picked.san}.`),
-        h('ol.small', line.map((x) => h('li', h('b', x.san), x.text ? ` ${x.text}` : ''))));
-    }
-    if (words) kids.push(h('p', h('b', `${myMove.san}: `), words.text, a && r ? ` (${fmtEval(a.eval)} with the best move, ${fmtEval(r.top.white)} after ${myMove.san})` : ''));
-    const bad = loss != null && loss > 6;
-    if (bad && myMove.uci !== best) recordMiss({ source: 'scope', fen: pos.fen, best, played: myMove.uci, san: myMove.san, bestSan: best ? sanOf(pos.fen, best) : null, phase: pos.endgame ? 'endgame' : 'middlegame', loss, tag: res.safety === false ? 'hung-piece' : res.ccta === false ? 'missed-capture' : res.enemy === false ? 'allowed-tactic' : 'positional' });
-    show(h('div.card', ...kids));
-    if (drill) {
-      saveResult();
-      bar(revealBtn(my), nextBtn());
-      return;
-    }
-    if (bad && tried === 0) {
-      kids.push(h('p.small', h('b', 'This is exactly what E is for. '), 'In a game you would see this reply before you let go of the piece and choose another move. Do that now.'));
-      show(h('div.card', ...kids));
-      bar(btn('Choose again', () => { tried++; res.move = null; moveStep(my); }, '.primary.grow', 'undo'), btn('Show the answer', () => summary(my, a, loss)), skipBtn());
-      return;
-    }
-    bar(btn('See the summary', () => summary(my, a, loss), '.primary.grow', 'right'), skipBtn());
+    chess = new Chess(pos.fen);
+    if (!r) { res.enemy = null; show(h('div.card', head('enemy', 'Enemy reply'), h('p.small', 'The engine is not available, so this one cannot be checked.'))); bar(nextBtn()); return; }
+    const right = !!mv && r.ok;
+    res.enemy = right;
+    store.update((s) => logSkill(s, `reply-${moveKind(fenAfter, r.best)}`, right));
+    sfx(right ? 'good' : 'bad');
+    drawRail('enemy');
+    board.setArrows([{ from: r.best.slice(0, 2), to: r.best.slice(2, 4), color: RED, opacity: 0.85 }]);
+    const line = narrateLine(fenAfter, r.bestPv.slice(0, 4), { max: 4 });
+    show(h('div.card', head('enemy', 'Enemy reply'),
+      h('div', h('span.tag', { class: right ? 'good' : 'bad' }, right ? 'Right' : 'Not quite'), ' ', h('b', `Their best answer is ${sanOf(fenAfter, r.best)}.`), mv && !right ? ` You played ${mv.san}.` : ''),
+      h('ol.small', line.map((x) => h('li', h('b', x.san), x.text ? ` ${x.text}` : '')))));
+    saveResult();
+    bar(revealBtn(my), nextBtn());
   }
 
   /* ------------------------------------------------------------------ one-letter E drill */
@@ -646,7 +637,7 @@ function session(root, ctx, { stage = null, letter = null, n = 5, onExit, onSwit
     myMove = { uci, san: mv.san, verbose: mv };
     board.setArrows([{ from: mv.from, to: mv.to, color: BLUE, opacity: 0.85 }]);
     show(h('div.card', head('enemy', `The move: ${mv.san}`), h('p.small', `${why} The arrow shows it. Look at the board after it, then name their best answer.`)));
-    bar(btn('Ask me', () => enemyStep(my, { drill: true }), '.primary.grow', 'right'), skipBtn());
+    bar(btn('Ask me', () => enemyStep(my), '.primary.grow', 'right'), skipBtn());
   }
 
   /* ------------------------------------------------------------------ the answer, for one-letter drills */
@@ -692,6 +683,7 @@ function session(root, ctx, { stage = null, letter = null, n = 5, onExit, onSwit
     resetBoard();
     const best = bestOf(a);
     const rows = LETTERS.map((k) => h('div.think-step', h('span.tag', { class: res[k] == null ? '' : res[k] ? 'good' : 'bad' }, res[k] == null ? '–' : res[k] ? '✓' : '✗'), ' ', h('b', SCOPE[k].letter), ` ${SCOPE[k].name}`));
+    if (res.move != null) rows.push(h('div.think-step', h('span.tag', { class: res.move ? 'good' : 'bad' }, res.move ? '✓' : '✗'), ' ', h('b', '★'), ' Best move'));
     const kids = [h('div.eyebrow', 'Your SCOPE on this position'), h('div.think-steps', rows)];
     if (myMove) {
       const words = loss != null ? choiceWords(loss) : null;
@@ -722,14 +714,14 @@ function session(root, ctx, { stage = null, letter = null, n = 5, onExit, onSwit
     show(h('div.card', ...kids), playBox);
     const play = btn('Play it out', () => {
       if (stopPlay) return;
-      closeCoach(); resetBoard(); play.classList.add('hidden');
+      closeCoach(); endFlow(); resetBoard(); play.classList.add('hidden');
       stopPlay = continuePlay({ ctx, board, fen: pos.fen, side: pos.color, host: playBox, intro: 'Play the position on against the engine. Run SCOPE on every move.' });
     }, '', 'play');
     bar(btn('Ask the coach', () => openCoach(best, myMove && myMove.uci), '', 'graduation'), play, nextBtn());
   }
 
   function openCoach(best, mine) {
-    endPlay(); closeCoach();
+    endPlay(); closeCoach(); endFlow();
     const host = h('div');
     panel.append(host);
     coach = coachPanel({ ctx, board, host, startFen: pos.fen, moves: [], side: pos.color, focusUci: mine || best, compareWith: mine && mine !== best ? best : null, title: 'Argue with the coach',
@@ -740,7 +732,12 @@ function session(root, ctx, { stage = null, letter = null, n = 5, onExit, onSwit
     const graded = Object.values(res).filter((v) => v != null);
     if (!graded.length && phase !== 'summary') return;
     const id = pos.id;
-    store.update((s) => { s.scope = recordScope(s.scope, res, { id, stage: letter ? null : stage }); });
+    store.update((s) => {
+      s.scope = recordScope(s.scope, res, { id, stage: letter ? null : stage });
+      // anything missed comes back later; clean answers push it further away
+      if (graded.some((v) => !v)) addRetry(s, { fen: pos.fen, best: deepBest || pos.best, also: pos.also || [], why: LETTERS.find((k) => res[k] === false) || 'move', source: 'scope' });
+      else if (graded.length) gradeRetry(s, pos.fen, true);
+    });
     results.push({ ...res });
     if (graded.length) result(letter ? `scope:${letter}` : `scope:${stage || 'full'}`, graded.every(Boolean), { label: letter ? `SCOPE: ${SCOPE[letter].name}` : `SCOPE${st ? `: ${st.name}` : ''}`, href: letter ? `#/train/scope?letter=${letter}` : `#/train/scope${stage ? `?stage=${stage}` : ''}` });
     noteTraining('scope');

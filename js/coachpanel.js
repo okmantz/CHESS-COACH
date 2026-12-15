@@ -46,6 +46,7 @@ export function coachPanel(o) {
 
   const ac = askCoach({ ctx: o.ctx, board, title: 'Ask anything about this position',
     getFens: () => (line.length ? [nowFen(), baseFen()] : [baseFen()]),
+    getSide: () => o.side || null,
     getBook: () => { const g = gameMove(); return !line.length && g ? [{ fen: baseFen(), uci: uciOf(g), san: g.san }] : []; } });
 
   const posLabel = h('div.cp-pos');
@@ -81,6 +82,8 @@ export function coachPanel(o) {
       items.push([`Why ${g.san}?`, () => ac.whyMove(fen, uciOf(g), `Why did ${who(turn)} play ${g.san}?`)]);
       for (const c of freeCaptures(fen, { exclude: [uciOf(g)] }).slice(0, 2)) items.push([`Why not ${c.san}?`, () => ac.whyNot(fen, c.uci, uciOf(g), `Why didn't ${who(turn)} take with ${c.san}?`)]);
     }
+    items.push(['Their best reply?', () => ac.ask('what is their best reply?')]);
+    items.push(['Can they take it?', () => ac.ask('can\'t they just take it?')]);
     items.push(['Best move here', () => ac.bestMove(f, `What is best for ${SIDE[f.split(' ')[1]]} here?`)]);
     items.push(['What is the plan?', () => ac.plans(f, 'What is the plan here?')]);
     items.push(['Any threats?', () => ac.threats(f, 'What is each side threatening?')]);
@@ -90,6 +93,7 @@ export function coachPanel(o) {
     if (!alive) return;
     ac.restore();
     at = Math.max(0, Math.min(i, fens.length - 1)); line = [];
+    ac.setFocus(null);
     chess = new Chess(baseFen());
     show(at > 0 ? moves[at - 1] : null);
     tryNote.textContent = '';

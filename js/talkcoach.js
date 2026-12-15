@@ -16,6 +16,8 @@ import { pvToSan, sanOf } from './coach.js';
 import { COL } from './visual.js';
 import { linkSquares } from './whyui.js';
 import { phaseOf } from './themes.js';
+import { parseReply, analyzeReply, replyText, replyOptionsFor, play as playLine } from './replies.js';
+import { freeCaptures, whyNotTake, whyNotTakeText } from './moveidea.js';
 
 const QUICK = { depth: 15, movetime: 1800 };
 const DEEP = { depth: 21, movetime: 5500 };
@@ -39,6 +41,7 @@ export function createTalk(o) {
   let previewing = false;
   let lastPlanFamily = null, introDone = false;
   let lastTalk = null;                // {uci, tone} of the last move we argued about
+  let focus = null;                   // the move "their reply" refers to: {fen, uci, pv}
   let alive = true;
 
   const arrowsOn = () => settings.showArrows !== false;
@@ -145,6 +148,7 @@ export function createTalk(o) {
     const reply = replyOf(played);
     const prev = lastTalk && lastTalk.uci === uci ? lastTalk : null;
     lastTalk = { uci, tone: v.tone };
+    focus = { fen, uci, pv: played.pv };
     drawMoves([arrowOf(uci, COL.second), same ? null : arrowOf(bestUci, COL.best), reply ? arrowOf(reply, COL.reply, { dash: true, opacity: 0.75 }) : null]);
 
     const nodes = [];
@@ -173,6 +177,59 @@ export function createTalk(o) {
     say(nodes, v.tone === 'agree' || same ? 'good' : v.tone === 'close' ? '' : 'warn');
   }
   function afterFen(fen, uci) { const c = new Chess(fen); try { c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' }); } catch (e) { /* ignore */ } return c.fen(); }
+
+  /* ---------------------------------------------------------- "what can THEY do?" */
+  const NM = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+  async function replyQuestion(text) {
+    const fen = getFen();
+    const list = [];
+    if (focus && focus.fen === fen) list.push(focus);
+    else if (fen.split(' ')[1] === me) {
+      try { const r = await base(fen); const l = r.lines[0]; if (l) list.push({ fen, uci: l.pv[0], pv: l.pv }); } catch (e) { /* no engine */ }
+    }
+    try { return parseReply(text, list, { learner: me }); } catch (e) { return null; }
+  }
+  async function discussReply(q) {
+    const fen = getFen();
+    if (q.kind === 'illegal') return say([h('div.talk-head', h('span.talk-verdict.v-agree', 'Not possible'), h('b', `${q.token}?`)), p(q.why), row(btn('What can they do instead?', () => discussReply({ ...q, kind: 'options' })))]);
+    if (q.kind === 'nocapture') return say([h('div.talk-head', h('span.talk-verdict.v-agree', 'No'), h('b', 'Can they take it?')), p(q.piece ? `Nothing of theirs can legally take the ${NM[q.piece]} on ${q.square} after ${san(q.fen, q.uci)}.` : 'There is nothing there for them to take.'), row(btn('What can they do instead?', () => discussReply({ ...q, kind: 'options' })), btn(`Play ${san(q.fen, q.uci)}`, () => o.playUci(q.uci)))], 'good');
+    const wait = thinking(q.kind === 'options' ? 'Looking at their best answers…' : `Playing out ${q.replySan}…`);
+    try {
+      const e = await engine();
+      if (q.kind === 'options') {
+        const res = await replyOptionsFor(e, q);
+        drop(wait);
+        if (stale(fen) || !res || !res.options.length) return undefined;
+        o.onHelp && o.onHelp(fen);
+        return say([h('div.talk-head', h('b', `Their best answers to ${res.mySan}`)),
+          ...res.options.map((x) => h('div.talk-cand', h('div.grow', h('b', `${x.san} `), h('span.xs.muted', x.words), h('div.xs', x.line)), btn('Line', () => preview(fen, [q.uci, ...x.pv], `${res.mySan} ${x.san}`), 'ghost', 'eye')))]);
+      }
+      const res = await analyzeReply(e, q, { depth: 17, movetime: 2500 });
+      drop(wait);
+      if (stale(fen) || !res) return undefined;
+      o.onHelp && o.onHelp(fen);
+      focus = { fen: res.fen, uci: res.myUci, pv: res.fullPv };
+      const t = replyText(res, { learner: me });
+      drawMoves([arrowOf(res.myUci, COL.second), arrowOf(res.reply, COL.reply, { dash: true })]);
+      return say([h('div.talk-head', h('span.talk-verdict', { class: t.tone === 'good' ? 'v-agree' : 'v-doubt' }, t.title), h('b', `${res.mySan} ${res.replySan}?`)),
+        ...t.paragraphs.map((x) => p(link(x))),
+        row(btn('Step through it', () => preview(res.fen, res.fullPv, `${res.mySan} ${res.replySan}`), 'primary', 'eye'), btn('What else can they try?', () => discussReply({ kind: 'options', fen: res.fen, prefix: [], uci: res.myUci })))], t.tone === 'warn' ? 'warn' : 'good');
+    } catch (e) { drop(wait); return say([p('My engine is busy. Try that again in a moment.')], 'warn'); }
+  }
+  /** "Why didn't you take my knight?": about the move the opponent just chose. */
+  async function whyNotYours() {
+    const last = o.getLast ? o.getLast() : null;   // their last move: {fen, uci}
+    if (!last) return false;
+    const caps = freeCaptures(last.fen, { exclude: [last.uci] });
+    if (!caps.length) { say([p('I had no capture there that wins material: everything I could take was defended well enough. Name one (for example "why not Bxb2?") and ask me about the position you mean.')]); return true; }
+    const wait = thinking(`Checking ${caps[0].san}…`);
+    let r = null;
+    try { r = await whyNotTake(await engine(), last.fen, caps[0].uci, last.uci, { depth: 16, movetime: 2500 }); } catch (e) { r = null; }
+    drop(wait);
+    if (!r) { say([p('I could not check that just now.')], 'warn'); return true; }
+    say([h('div.talk-head', h('b', `Why not ${caps[0].san}?`)), p(whyNotTakeText(r, 'I')), row(btn(`${caps[0].san} line`, () => preview(last.fen, r.capture.pv, `${caps[0].san} — the line`), '', 'eye'))]);
+    return true;
+  }
 
   /** "Is A better than B?" — both moves inside one search. */
   async function compare(a, b) {
@@ -353,18 +410,22 @@ export function createTalk(o) {
   }
 
   function help() {
-    const ex = ['Why not Nf3?', 'What is hanging?', 'Why was that bad?', 'What does he want?', 'Can I attack the king?', 'Is e4 better than d4?', 'I am stuck', 'Should I trade pieces?'];
+    const ex = ['Why not Nf3?', 'What if they play …Nxe4?', 'Can\'t they just take it?', 'What is their best reply?', 'What is hanging?', 'Why was that bad?', 'What does he want?', 'Can I attack the king?', 'Is e4 better than d4?', 'I am stuck', 'Should I trade pieces?'];
     say([p('Talk to me like a coach. You can ask:'), h('div.talk-examples', ex.map((t) => h('button.chip-s', { type: 'button', onclick: () => { input.value = t; input.focus({ preventScroll: true }); } }, t))),
       h('p.xs.muted', 'Name moves the normal way (Nf5, exd5, O-O) or in words ("knight to f5"). Turn on “Ask first” and every move you make on the board is discussed before it is played.')]);
   }
 
   /* ---------------------------------------------------------- reading the input */
-  function handle(text) {
+  async function handle(text) {
     const fen = getFen();
     if (previewing) endPreview();
     const t = parseTalk(text, fen);
     say([h('p.talk-you', text)], 'talk-me');
     if (o.onText && o.onText(text)) return undefined;   // the AI teacher answers free text when one is connected
+    if (/why (did ?n'?t|not|did you not).{0,6}(you|the bot|the coach).{0,20}(take|capture|grab)|why did ?n'?t you (take|capture|grab)/i.test(text) && await whyNotYours()) return undefined;
+    const reply = await replyQuestion(text);
+    if (reply) return discussReply(reply);
+    if (stale(fen)) return undefined;
     if (t.type === 'safety') return safety();
     if (t.type === 'last') return o.reviewLast ? o.reviewLast() : help();
     if (t.type === 'move') return discussMove(t.move.uci, { pushback: t.pushback || !!(lastTalk && lastTalk.uci === t.move.uci && lastTalk.tone !== 'agree') });
