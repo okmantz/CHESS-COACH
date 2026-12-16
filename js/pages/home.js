@@ -72,7 +72,7 @@ export default async function home(view, ctx) {
       h('h1', s.profile.name && s.profile.name !== 'Player' ? `${s.profile.name}, let's get to ${goal}` : `Let's get to ${goal}`),
       h('div.td-goal', h('b', String(level)), h('div.td-bar', h('i', { style: { width: `${pct}%` } })), h('span', String(goal))),
       !(s.profile.ext && s.profile.ext.rating) ? h('a.td-fix', { href: '#/coach?import=1' }, games ? 'Rating look wrong? Set your real one' : 'Set your rating') : null),
-    hero, flagship, calcLink(s), thinkLink(s), list, spotsBlock(s),
+    hero, flagship, linesLink(), calcLink(s), thinkLink(s), list, spotsBlock(s),
     live ? h('a.btn.block', { href: '#/play' }, icon('play', 16), 'Resume your unfinished game') : null,
     report, learned));
 
@@ -86,6 +86,14 @@ export default async function home(view, ctx) {
     .then(() => { if (alive) home(view, null); })
     .catch(() => { status.remove(); });
   return () => { alive = false; };
+}
+
+/** Your openings played on into the middlegame: the positional trainer. */
+function linesLink() {
+  return h('a.td-prep.td-think', { href: '#/train/lines' },
+    h('span.td-prep-ic', icon('swords', 24)),
+    h('span.grow', h('b', 'Opening → Middlegame'), h('small', 'Drill your line, then pick each move by the position it leads to.')),
+    icon('right', 18));
 }
 
 /** Best-move training, with anything you missed waiting to be retried. */

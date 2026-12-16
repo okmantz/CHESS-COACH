@@ -20,6 +20,7 @@ import { safeDrill } from '../learn/safecheck.js';
 import { scopeTrainer } from '../learn/scope.js';
 import { scopeHubLine } from '../scope.js';
 import { calcTrainer } from '../learn/calc.js';
+import { linesTrainer } from '../learn/lines.js';
 import { recordMiss } from '../adapt.js';
 import { sanFor } from '../calclogic.js';
 import { dueRetries } from '../weakness.js';
@@ -55,6 +56,7 @@ export default async function trainPage(view, ctx) {
   else if (mode === 'safe') teardown = safeDrill(root, ctx, () => ctx.navigate('#/train'));
   else if (mode === 'scope') teardown = scopeTrainer(root, ctx, { back: () => ctx.navigate('#/train') });
   else if (mode === 'calc') teardown = calcTrainer(root, ctx, { back: () => ctx.navigate('#/train') });
+  else if (mode === 'lines') teardown = linesTrainer(root, ctx, { back: () => ctx.navigate('#/train') });
   else if (mode === 'mistakes') teardown = mistakeRunner(root, ctx, { tag: ctx.query.tag || null }, hub);
   else hub();
   return () => teardown();
@@ -72,6 +74,8 @@ function hubView() {
     h('h1', 'Train'),
     h('p.muted', 'Not sure what to do? Use Today. This is for when you want something specific.'),
     h('a.tr-pick', { href: `#/program/drill/${focus.id}` }, h('span.grow', h('b', `Your weak spot: ${focus.name.toLowerCase()}`), h('small', focus.habit)), h('span.btn.primary.small', 'Train')),
+    group('Play your openings out',
+      row('#/train/lines', 'swords', 'Opening → Middlegame', 'Drill a line, then choose the best move turn by turn')),
     group('Tactics',
       row('#/train/calc', 'target', 'Calculation: find the best move', dueRetries(s).length ? `${dueRetries(s).length} you missed are due` : 'Candidates, their best reply, your follow-up'),
       row('#/train/puzzles', 'zap', 'Puzzles', `Adapts to you. Rating ${s.puzzles.rating}`),
