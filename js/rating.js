@@ -66,7 +66,7 @@ export function explainChange(u, { oppName, oppElo, rating, score }) {
  */
 export function updatePuzzleRating(r, attempts, puzzleR, solved, { again = false } = {}) {
   const pr = puzzleR || r;
-  const k = attempts < 20 ? 40 : attempts < 100 ? 28 : 20;
+  const k = attempts < 30 ? 56 : attempts < 150 ? 32 : 24;
   const e = expectedScore(r, pr);
   let delta = k * ((solved ? 1 : 0) - e);
   if (delta > 0) delta *= again ? 0 : gainFactor(r, pr);

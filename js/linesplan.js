@@ -11,7 +11,7 @@ export const OPENING_MODES = [
   ['skip', 'Jump to the middlegame', 'The opening is played for you and you start where the book ends.'],
 ];
 export const POOLS = [['core', 'Main line and key variations'], ['all', 'Every variation']];
-export const blankLines = () => ({ opts: { courses: null, pick: {}, mode: 'memory', pool: 'core', length: 12, guess: false }, bags: {}, last: null, stats: { decisions: 0, best: 0, listed: 0, reads: 0, readsRight: 0, replies: 0, repliesRight: 0 } });
+export const blankLines = () => ({ opts: { courses: null, pick: {}, mode: 'memory', pool: 'core', length: 12, findReply: true }, bags: {}, last: null, stats: { decisions: 0, best: 0, listed: 0, reads: 0, readsRight: 0, replies: 0, repliesRight: 0 } });
 
 /** The openings to start with: your choice, else tournament prep, else your repertoire, else one for each colour. */
 export function startingCourses(saved) {

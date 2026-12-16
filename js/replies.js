@@ -9,6 +9,7 @@ import { movesInText, passFen, evalWords } from './talklogic.js';
 import { effectiveLoss } from './evalmath.js';
 import { moveInsight, narrateInsight } from './insight.js';
 import { engineSafe } from './chessutil.js';
+import { evaluateMove, topMoves, DEEP } from './deepjudge.js';
 
 const NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 const LETTER = { pawn: 'p', knight: 'n', bishop: 'b', rook: 'r', queen: 'q', king: 'k' };
@@ -114,6 +115,8 @@ export function whyIllegal(fen, token) {
  *   {kind:'options', fen, prefix, uci}                 "what is their best reply?"
  */
 export function parseReply(text, contexts, { learner = null } = {}) {
+  // typed on a phone, "bxb7" means the bishop: a b-pawn can only capture onto the a or c file
+  text = String(text || '').replace(/\bbx([bd-h][1-8])/g, 'Bx$1');
   const ctx = (contexts || []).filter((c) => c && c.fen && c.uci && play(c.fen, [c.uci]));
   if (!ctx.length) return null;
   const t = String(text || '').trim();
@@ -182,18 +185,25 @@ function parseReplyOne(t, ctx, me) {
   // "can't he just take it / my bishop?", "why didn't the queen recapture?"
   if ((CAPTURE_WORDS.test(t) && opponent) || HANG_WORDS.test(t)) {
     const victim = (t.match(/\bmy\s+(pawn|knight|bishop|rook|queen)\b/i) || t.match(/\b(?:take|takes|capture|win|grab)\s+(?:the|that|this)\s+(pawn|knight|bishop|rook|queen)\b/i) || [])[1];
-    const attacker = (t.match(/\b(?:his|her|their|with the|with his|with their)\s+(pawn|knight|bishop|rook|queen|king)\b/i) || [])[1];
+    const attacker = (t.match(/\b(?:his|her|their|with the|with his|with their)\s+(pawn|knight|bishop|rook|queen|king)\b/i) || t.match(/\b(pawn|knight|bishop|rook|queen|king)\s+(?:just\s+)?(?:takes|take|captures|capture)\b/i) || [])[1];
     let squares = [moved.to];
     if (victim && LETTER[victim.toLowerCase()] !== (moved.promotion || moved.piece)) {
       squares = [];
       for (const row of after.chess.board()) for (const p of row) if (p && p.color === mover && p.type === LETTER[victim.toLowerCase()]) squares.push(p.square);
     }
     let caps = squares.flatMap((s) => capturesOn(after.fen, s));
-    if (attacker) { const only = caps.filter((c) => c.piece === LETTER[attacker.toLowerCase()]); if (only.length) caps = only; }
+    if (attacker) {
+      // "why can't they play pawn takes?": the named piece's captures, on that piece if it can, else anywhere
+      const letter = LETTER[attacker.toLowerCase()];
+      const only = caps.filter((c) => c.piece === letter);
+      const any = only.length ? only : after.chess.moves({ verbose: true }).filter((m) => m.captured && m.piece === letter && (!m.promotion || m.promotion === 'q'))
+        .sort((a, b) => VAL[b.captured] - VAL[a.captured]).map((m) => ({ uci: uciOf(m), san: m.san }));
+      if (any.length) caps = any;
+    }
     if (caps.length) return out(first, [], caps[0]);
     const square = squares[0] || moved.to;
     const p = after.chess.get(square);
-    return { kind: 'nocapture', fen: first.fen, prefix: [], uci: first.uci, square, piece: p ? p.type : null };
+    return { kind: 'nocapture', fen: first.fen, prefix: [], uci: first.uci, square, piece: p ? p.type : null, attacker: attacker ? LETTER[attacker.toLowerCase()] : null };
   }
   if ((opponent && /\b(best|reply|respond|response|answer|do|play|react|threat|check|stop|punish|refute|happen)\w*\b/i.test(t)) || (REPLY_WORDS.test(t) && /\b(what|how|which)\b/i.test(t)) || /\b(refute|refutation|punish(es|ed)? (this|that|it|my))\b/i.test(t)) {
     if (/\bcheck/i.test(t)) {
@@ -256,31 +266,29 @@ function walk(pos, pv, n = 6) {
  * Stockfish's verdict on one reply.
  * @returns {{status:'best'|'fine'|'bad', myUci, mySan, replySan, pos, line, pv, bestSan, bestPv, eval, bestEval, swing, steps, captured}}
  */
-export async function analyzeReply(engine, { fen, prefix = [], uci, reply }, { depth = 17, movetime = 2200 } = {}) {
+export async function analyzeReply(engine, { fen, prefix = [], uci, reply }, { depth = DEEP.depth, movetime = DEEP.movetime } = {}) {
   const before = play(fen, prefix);
   const mine = before && play(before.fen, [uci]);
   if (!mine || !engineSafe(mine.fen)) return null;
   const pos = mine.fen, them = pos.split(' ')[1], me = other(them);
   const answered = play(pos, [reply]); if (!answered) return null;
-  const r1 = await engine.go({ fen: pos, depth, movetime, multipv: 1 });
-  let best = r1.lines[0]; if (!best) return null;
-  let asked = best.pv[0] === reply ? best : null;
-  if (!asked) {
-    // both moves in ONE search, so their numbers can be compared honestly
-    const r2 = await engine.go({ fen: pos, depth, movetime, multipv: 2, searchmoves: [best.pv[0], reply] });
-    asked = r2.lines.find((l) => l && l.pv[0] === reply) || null;
-    best = r2.lines.find((l) => l && l.pv[0] === best.pv[0]) || best;
-    if (!asked) { const r3 = await engine.go({ fen: pos, depth, movetime, multipv: 1, searchmoves: [reply] }); asked = r3.lines[0]; }
-  }
-  if (!asked) return null;
-  const loss = asked === best ? 0 : Math.max(0, effectiveLoss(best.white, asked.white, them).loss);
-  const status = loss <= 2.5 ? 'best' : loss <= 6 ? 'fine' : 'bad';
-  const pv = asked.pv && asked.pv[0] === reply ? asked.pv : [reply];
+  // their best answer and the one asked about are each played out and searched on their own, to the same depth
+  const top = await topMoves(engine, pos, { depth: Math.max(8, depth - 3), movetime, multipv: 1 });
+  let best = await evaluateMove(engine, pos, top[0].uci, { depth, movetime });
+  const asked = reply === top[0].uci ? best : await evaluateMove(engine, pos, reply, { depth, movetime });
+  if (!best || !asked) return null;
+  const povOf = (e) => effectiveLoss(best.eval, e, them);
+  let loss = asked === best ? 0 : povOf(asked.eval).loss;
+  // the move asked about can turn out to be the stronger one
+  if (asked !== best && effectiveLoss(asked.eval, best.eval, them).loss > 0.5) { best = asked; loss = 0; }
+  loss = Math.max(0, loss);
+  const status = loss <= 2.8 ? 'best' : loss <= 6 ? 'fine' : 'bad';
+  const pv = asked.pv;
   // material from before OUR move, so that what our move captured counts too
   const sw = lineSwing(before.fen, [uci, ...pv]);
   return { status, loss: Math.round(loss), me, them, myUci: uci, mySan: mine.moves[0].san, replySan: answered.moves[0].san, reply,
-    pos, fen: before.fen, pv, fullPv: [uci, ...pv], line: lineText(pos, pv), eval: asked.white, bestEval: best.white,
-    bestUci: best.pv[0], bestSan: play(pos, [best.pv[0]]).moves[0].san, bestPv: best.pv, bestLine: lineText(pos, best.pv),
+    pos, fen: before.fen, pv, fullPv: [uci, ...pv], line: lineText(pos, pv), eval: asked.eval, bestEval: best.eval,
+    bestUci: best.uci, bestSan: play(pos, [best.uci]).moves[0].san, bestPv: best.pv, bestLine: lineText(pos, best.pv),
     swing: sw, steps: walk(pos, pv), captured: answered.moves[0].captured || null, movedTaken: answered.moves[0].captured && answered.moves[0].to === mine.moves[0].to ? mine.moves[0].piece : null };
 }
 
@@ -319,11 +327,16 @@ export function replyText(r, { learner = null } = {}) {
 }
 
 /** The opponent's main candidate answers to a move, each with its line. */
-export async function replyOptionsFor(engine, { fen, prefix = [], uci }, { depth = 16, movetime = 2200, n = 3 } = {}) {
+export async function replyOptionsFor(engine, { fen, prefix = [], uci }, { depth = DEEP.depth, movetime = DEEP.movetime, n = 3 } = {}) {
   const before = play(fen, prefix);
   const mine = before && play(before.fen, [uci]);
   if (!mine || !engineSafe(mine.fen)) return null;
-  const pos = mine.fen, me = before.fen.split(' ')[1];
-  const r = await engine.go({ fen: pos, depth, movetime, multipv: n });
+  const pos = mine.fen, me = before.fen.split(' ')[1], them = pos.split(' ')[1];
+  const short = await topMoves(engine, pos, { depth: Math.max(8, depth - 3), movetime, multipv: n });
+  const lines = [];
+  for (const l of short) { const x = await evaluateMove(engine, pos, l.uci, { depth, movetime }); if (x) lines.push({ pv: x.pv, white: x.eval }); }
+  const value = (e) => { const v = e.mate != null ? Math.sign(e.mate) * (100000 - Math.abs(e.mate)) : e.cp; return them === 'w' ? v : -v; };
+  lines.sort((a, b) => value(b.white) - value(a.white));
+  const r = { lines };
   return { pos, mySan: mine.moves[0].san, me, options: r.lines.filter(Boolean).map((l) => ({ uci: l.pv[0], san: play(pos, [l.pv[0]]).moves[0].san, pv: l.pv, line: lineText(pos, l.pv), eval: l.white, words: evalWords(l.white, me) })) };
 }

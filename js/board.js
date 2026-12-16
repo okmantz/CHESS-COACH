@@ -3,6 +3,13 @@ import { h } from './ui.js';
 
 const FILES = 'abcdefgh';
 
+// fetch every piece picture up front, so the first move of a game never appears late
+let preloaded = null;
+function preloadPieces() {
+  if (preloaded || typeof Image !== 'function') return;
+  preloaded = ['w', 'b'].flatMap((c) => ['p', 'n', 'b', 'r', 'q', 'k'].map((p) => { const i = new Image(); i.src = `assets/pieces/${c}${p}.svg`; return i; }));
+}
+
 export class Board {
   /**
    * @param {HTMLElement} mount
@@ -42,6 +49,7 @@ export class Board {
     this.ghost.style.display = 'none';
     this.el.append(this.ghost);
     mount.append(this.el);
+    preloadPieces();
 
     this._buildSquares();
     this._bind();
@@ -133,10 +141,11 @@ export class Board {
       this._place(el, sq);
       this.pieceLayer.append(el);
       next[sq] = el;
-      const a = anims.find((x) => x.to === sq);
+      const a = anims.find((x) => x.to === sq && x.from + x.to !== this._dropped);
       if (a) this._slide(el, a.from, a.to);
     }
     this.pieces = next;
+    this._dropped = null;
     this.lastMove = opts.lastMove || null;
     this.checkSq = opts.check || null;
     this.selected = null;
@@ -323,7 +332,7 @@ export class Board {
       const to = this._sqFromEvent(e);
       if (to && to !== d.from) {
         const t = this.o.legalTargets && this.o.legalTargets(d.from).find((x) => x.to === to);
-        if (t) { this._attempt(d.from, to, t); return; }
+        if (t) { this._dropped = d.from + to; this._attempt(d.from, to, t); return; }
       }
       this.selected = null; this.dotLayer.replaceChildren(); this._refresh();
     } else if (d.wasSelected) {

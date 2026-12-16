@@ -316,9 +316,11 @@ export function evalWords(e, color) {
   if (e.mate != null) { const mine = (e.mate > 0) === (color === 'w'); return mine ? `you have a forced mate in ${Math.abs(e.mate)}` : `you are getting mated in ${Math.abs(e.mate)}`; }
   const v = (color === 'w' ? e.cp : -e.cp) / 100;
   const s = `${v > 0 ? '+' : ''}${v.toFixed(1)}`;
-  if (Math.abs(v) < 0.35) return `about equal (${s})`;
-  if (Math.abs(v) < 1) return `${v > 0 ? 'you are slightly better' : 'they are slightly better'} (${s})`;
-  if (Math.abs(v) < 2.5) return `${v > 0 ? 'you are clearly better' : 'they are clearly better'} (${s})`;
+  const a = Math.abs(v), who = v > 0 ? 'you' : 'they';
+  if (a < 0.25) return `about equal (${s})`;
+  if (a < 0.7) return `about level, ${who} have a small edge (${s})`;
+  if (a < 1.5) return `${who} are better (${s})`;
+  if (a < 3) return `${who} are clearly better (${s})`;
   return `${v > 0 ? 'you are winning' : 'you are in trouble'} (${s})`;
 }
 

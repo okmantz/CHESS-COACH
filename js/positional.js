@@ -179,7 +179,10 @@ export function threatsOf(fen) {
     const mate = m.san.endsWith('#');
     let gain = 0;
     if (m.captured && !mate) { try { gain = see(pf, m.to, by, { from: m.from }); } catch (e) { gain = 0; } }
-    if (mate || gain > 0) out.push({ san: m.san, from: m.from, to: m.to, piece: m.captured || '', mate, gain: mate ? 100 : gain });
+    // a rook that is only traded for a bishop or knight is "the exchange", not a whole rook
+    let exchange = false;
+    if (gain > 0 && m.captured === 'r' && (m.piece === 'n' || m.piece === 'b')) { const after = new Chess(pf); after.move({ from: m.from, to: m.to }); exchange = after.moves({ verbose: true }).some((x) => x.to === m.to); }
+    if (mate || gain > 0) out.push({ san: m.san, from: m.from, to: m.to, piece: m.captured || '', mate, exchange, gain: mate ? 100 : gain });
   }
   return out.sort((a, b) => b.gain - a.gain);
 }
@@ -194,7 +197,7 @@ function threatText(beforeFen, afterFen, mine) {
   if (!t) return '';
   const who = mine ? 'You now threaten' : 'They now threaten';
   if (t.mate) return `${who} ${t.san}, checkmate.`;
-  return `${who} ${t.san}, winning ${t.piece === 'p' ? 'a pawn' : `the ${NAME[t.piece]} on ${t.to}`}${t.san.includes('+') ? ' with check' : ''}.`;
+  return `${who} ${t.san}, winning ${t.exchange ? 'the exchange (bishop or knight for a rook)' : t.piece === 'p' ? 'a pawn' : `the ${NAME[t.piece]} on ${t.to}`}${t.san.includes('+') ? ' with check' : ''}.`;
 }
 
 const ringOf = (sq) => {
@@ -280,18 +283,20 @@ export function keyMoment(story) {
  * Plain-English reasons a candidate is worse than the best move, built from both resulting positions.
  * @returns {string[]} empty when there is nothing concrete to add to the number
  */
-export function whyWorse(fen, minePv, bestPv) {
+export function whyWorse(fen, minePv, bestPv, { gap = null } = {}) {
   const mine = lineStory(fen, minePv), best = lineStory(fen, bestPv);
   const out = [];
   const reply = mine.steps[1];
   if (reply) out.push(`Their answer is ${reply.san}. ${reply.text}`.trim());
   const key = keyMoment(mine);
   if (key && reply && key !== reply && (key.mateThreat || key.threat || key.king || /[+#]/.test(key.san))) out.push(`Then comes ${key.san}. ${key.text}`.trim());
-  const diff = compareEnds(best.endFen, mine.endFen, mine.color);
+  // a line can stop in the middle of an exchange: only talk about material when the engine's gap backs it up
+  const backed = (t) => gap == null || gap >= 150 || !/material/i.test(t);
+  const diff = compareEnds(best.endFen, mine.endFen, mine.color).filter(backed);
   if (diff.length) out.push(`Compared with ${best.steps[0] ? best.steps[0].san : 'the best move'}, in the best line ${diff.join(', ')}.`);
   else {
-    const bad = mine.changes.find((c) => c.tone === 'bad');
-    const miss = best.changes.find((c) => c.tone === 'good' && !mine.changes.some((x) => x.text === c.text));
+    const bad = mine.changes.find((c) => c.tone === 'bad' && backed(c.text));
+    const miss = best.changes.find((c) => c.tone === 'good' && backed(c.text) && !mine.changes.some((x) => x.text === c.text));
     if (bad) out.push(bad.text);
     else if (miss && best.steps[0]) out.push(`With ${best.steps[0].san} instead: ${miss.text.charAt(0).toLowerCase()}${miss.text.slice(1)}`);
     else out.push('The gap is small and positional. Play through both lines and compare where each of your pieces ends up.');

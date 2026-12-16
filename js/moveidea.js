@@ -6,6 +6,7 @@
 //   2. null-move searches with Stockfish (moveIdea): what the opponent would do if this move were skipped (= what it PREVENTS)
 //      and what the mover would do with a second move in a row (= what it PREPARES or threatens).
 // whyNotTake() answers "why didn't they take the free pawn?" by searching the capture and the move that was played side by side.
+import { evaluateMove, topMoves, DEEP } from './deepjudge.js';
 import { Chess } from '../vendor/chess.js';
 import { see, pieceValue } from './see.js';
 import { passFen } from './talklogic.js';
@@ -229,13 +230,15 @@ export function ideaSentences(fen, uci, idea) {
  * "Why didn't they take on X?" The capture and the move that was actually played, searched side by side.
  * @returns {{capture, played, better, loss, verdict, reply, replyDoes, steps}} better = 'played' | 'capture' | 'same'
  */
-export async function whyNotTake(engine, fen, captureUci, playedUci, { depth = 15, movetime = 1600 } = {}) {
+export async function whyNotTake(engine, fen, captureUci, playedUci, { depth = DEEP.depth, movetime = DEEP.movetime } = {}) {
   if (!engineSafe(fen)) return null;
   const color = fen.split(' ')[1];
-  const moves = [captureUci, playedUci].filter(Boolean);
-  const r = await engine.go({ fen, depth, movetime, multipv: moves.length, searchmoves: moves });
-  const cap = r.lines.find((l) => l.pv && l.pv[0] === captureUci);
-  const pl = playedUci ? r.lines.find((l) => l.pv && l.pv[0] === playedUci) : r.lines.find((l) => l.pv && l.pv[0] !== captureUci);
+  // each move is played out and searched on its own, to the same depth
+  const look = async (u) => { const x = u ? await evaluateMove(engine, fen, u, { depth, movetime }) : null; return x ? { pv: x.pv, white: x.eval } : null; };
+  const cap = await look(captureUci);
+  let other = playedUci;
+  if (!other) other = ((await topMoves(engine, fen, { depth: Math.max(8, depth - 3), movetime, multipv: 2 })).find((l) => l.uci !== captureUci) || {}).uci;
+  const pl = await look(other);
   if (!cap) return null;
   const out = { capture: { uci: captureUci, san: sanOf(fen, captureUci), eval: evalStr(cap.white, color), line: pvToSan(fen, cap.pv, 8), pv: cap.pv },
     played: pl ? { uci: pl.pv[0], san: sanOf(fen, pl.pv[0]), eval: evalStr(pl.white, color), line: pvToSan(fen, pl.pv, 8), pv: pl.pv } : null };

@@ -13,6 +13,7 @@ import { compareMoves, moveFacts, rivalsOf, dutyLine } from './explaindiff.js';
 import { replayPv } from './pvutil.js';
 import { checkSquare, engineSafe } from './chessutil.js';
 import { moveIdea, ideaSentences, pawnIdeas, freeCaptures, whyNotTake, whyNotTakeText } from './moveidea.js';
+import { judgeMoves, judgeWords, GRADE_WORDS } from './deepjudge.js';
 import { parseReply, analyzeReply, replyText, replyOptionsFor, capturesOn, play } from './replies.js';
 
 const QUICK = { depth: 16, movetime: 1800 };
@@ -61,7 +62,7 @@ export function askCoach(o) {
   const lineBtn = (label, fen, pv) => (pv && pv.length > 1 ? h('button.btn.small', { type: 'button', onclick: () => preview(fen, pv, pv.length - 1) }, icon('eye', 14), label) : null);
 
   /* ------------------------------------------------------------ answers */
-  const push = (q, ...kids) => { if (q) log.prepend(h('div.ac-q', q)); const a = h('div.ac-a', ...kids.filter(Boolean)); log.prepend(a); if (a.scrollIntoView && !(window.matchMedia && matchMedia('(max-width: 700px)').matches)) a.scrollIntoView({ block: 'nearest' }); return a; };
+  const push = (q, ...kids) => { const a = h('div.ac-a', ...kids.filter(Boolean)); log.prepend(a); if (q) log.prepend(h('div.ac-q', q)); if (a.scrollIntoView && !(window.matchMedia && matchMedia('(max-width: 700px)').matches)) a.scrollIntoView({ block: 'nearest' }); return a; };
   const waiting = (q, text) => push(q, h('div.ac-wait', icon('cpu', 14), ' ', text));
   const replace = (node, ...kids) => { node.replaceChildren(...kids.filter(Boolean)); };
 
@@ -73,7 +74,11 @@ export function askCoach(o) {
     const node = waiting(q, `Comparing ${sa} and ${sb}…`);
     const color = fen.split(' ')[1];
     let r;
-    try { if (!engineSafe(fen)) throw new Error('unsafe'); r = await go(fen, { multipv: 2, searchmoves: [a, b], ...DEEP }); } catch (e) { r = null; }
+    try {
+      if (!engineSafe(fen)) throw new Error('unsafe');
+      const rows = await judgeMoves(await engine(), fen, [a, b]);
+      r = { lines: rows.filter((x) => x.uci === a || x.uci === b).map((x) => ({ pv: x.pv, white: x.eval, gap: x.gap })) };
+    } catch (e) { r = null; }
     if (!alive) return;
     const facts = compareMoves(fen, a, b);
     setFocus({ fen, uci: a, pv: (r && (r.lines.find((l) => l && l.pv[0] === a) || {}).pv) || [a] });
@@ -81,7 +86,7 @@ export function askCoach(o) {
     const la = ls.find((l) => l.pv[0] === a), lb = ls.find((l) => l.pv[0] === b);
     let bestUci = null, loss = null;
     if (la && lb) { bestUci = ls[0].pv[0]; const W = bestUci === a ? la : lb, Lo = bestUci === a ? lb : la; loss = effectiveLoss(W.white, Lo.white, color).loss; }
-    const close = loss != null && loss <= 3;
+    const close = loss != null && loss <= 2.8 && Math.abs((ls[0].white.cp ?? 0) - (ls[1].white.cp ?? 0)) <= 30;
     const col = (m, l, facts1) => {
       const isBest = bestUci === m.uci;
       return h('div', { class: isBest && !close ? 'pick' : '' },
@@ -127,17 +132,16 @@ export function askCoach(o) {
   async function whyMove(q, fen, uci) {
     const san = sanOf(fen, uci), color = fen.split(' ')[1];
     const node = waiting(q, `Looking at ${san}…`);
-    let r = null;
-    try { if (engineSafe(fen)) r = await go(fen, { multipv: 4, ...QUICK }); } catch (e) { r = null; }
+    setFocus({ fen, uci, pv: [uci] });
+    let rows = null;
+    try { if (engineSafe(fen)) rows = await judgeMoves(await engine(), fen, [uci]); } catch (e) { rows = null; }
     if (!alive) return;
-    let lines = r ? r.lines.filter(Boolean) : [];
-    let mine = lines.find((l) => l.pv[0] === uci);
-    if (!mine && lines.length) { try { const rr = await go(fen, { multipv: 1, searchmoves: [uci], ...QUICK }); mine = rr.lines[0]; } catch (e) { mine = null; } }
-    if (!alive) return;
+    const lines = (rows || []).map((x) => ({ pv: x.pv, white: x.eval }));
+    const mine = lines.find((l) => l.pv[0] === uci);
+    const row = rows && rows.find((x) => x.uci === uci);
     const best = lines[0];
-    const L = best && mine ? effectiveLoss(best.white, mine.white, color) : null;
-    const v = L ? verdict(L.loss) : null;
-    const isTop = best && best.pv[0] === uci;
+    const isTop = row && row.grade === 'best';
+    const v = row ? { label: GRADE_WORDS[row.grade].replace(/^./, (c) => c.toUpperCase()), tone: row.ok ? 'agree' : row.grade === 'playable' ? 'close' : 'no' } : null;
     setFocus({ fen, uci, pv: mine ? mine.pv : [uci] });
     const f = moveFacts(fen, uci);
     const ins = moveInsight(fen, uci);
@@ -169,7 +173,7 @@ export function askCoach(o) {
       takeBox,
       f && f.gains.length ? h('div', h('b', 'What it does'), ul(f.gains.map((x) => x.charAt(0).toUpperCase() + x.slice(1) + '.'))) : null,
       f && f.costs.length ? h('div', h('b', 'What it gives up'), ul(f.costs.map((x) => x.charAt(0).toUpperCase() + x.slice(1) + '.'))) : null,
-      mine ? h('p', h('b', 'Engine: '), `${evalShort(mine.white, color)} (${evalWords(mine.white, color)}). `, mine.pv.length > 1 ? `The line: ${pvToSan(fen, mine.pv, 6)}.` : '') : null,
+      mine ? h('p', h('b', 'Engine: '), `${judgeWords(mine.white, color)}. `, mine.pv.length > 1 ? `The line: ${pvToSan(fen, mine.pv, 6)}.` : '') : null,
       alts.length ? h('div', h('b', 'The other candidates'), h('ul', alts)) : null,
       rivalCmp && rival ? h('div', h('b', `Why not ${rival.san}?`), h('p', rivalCmp.rule), h('p', h('span.muted', `${rivalCmp.dutyA} ${rivalCmp.dutyB}`.trim())),
         h('div.ac-actions', h('button.btn.small', { type: 'button', onclick: () => compare(`${san} or ${rival.san}?`, fen, uci, rival.uci) }, icon('scale', 14), `Compare with ${rival.san}`))) : null,
@@ -183,7 +187,7 @@ export function askCoach(o) {
         best && !isTop ? lineBtn(`Engine prefers ${sanOf(fen, best.pv[0])}`, fen, best.pv) : null));
     if (takeBox) {
       try {
-        const res = await analyzeReply(await engine(), { fen, prefix: [], uci, reply: takers[0].uci }, { depth: 16, movetime: 1500 });
+        const res = await analyzeReply(await engine(), { fen, prefix: [], uci, reply: takers[0].uci });
         if (!alive) return;
         if (res) takeBox.replaceChildren(h('b', `Can they just take it with ${res.replySan}?`), ...replyText(res, { learner: learner() }).paragraphs.map((x) => h('p', x)), stepper(res.fen, res.fullPv));
         else takeBox.remove();
@@ -209,7 +213,7 @@ export function askCoach(o) {
     const capSan = sanOf(fen, capUci);
     const node = waiting(q, `Checking what happens after ${capSan}…`);
     let r = null;
-    try { const e = await engine(); r = await whyNotTake(e, fen, capUci, playedUci, { depth: DEEP.depth - 3, movetime: DEEP.movetime }); } catch (e) { r = null; }
+    try { const e = await engine(); r = await whyNotTake(e, fen, capUci, playedUci); } catch (e) { r = null; }
     if (!alive) return;
     if (!r) { replace(node, h('p', 'The engine is not available right now, so I cannot check that capture.')); return; }
     replace(node,
@@ -234,14 +238,17 @@ export function askCoach(o) {
     if (ask1.kind === 'illegal') { push(q, h('h4', `${ask1.token}?`), h('span.ac-verdict.good', 'Not possible'), h('p', ask1.why), h('div.ac-actions', h('button.btn.small', { type: 'button', onclick: () => theirReplies('So what can they do?', ask1) }, 'What can they do instead?'))); return; }
     if (ask1.kind === 'options') return theirReplies(q, ask1);
     if (ask1.kind === 'nocapture') {
+      const NAMES = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+      const why = ask1.attacker ? `No ${NAMES[ask1.attacker]} of theirs has a legal capture here${ask1.attacker === 'p' ? ': a pawn only takes one square diagonally forward, and it cannot move off a pin if that would expose the king' : ''}. ` : '';
       push(q, h('h4', 'Can they take it?'), h('span.ac-verdict.good', 'No'),
+        why ? h('p', why) : null,
         h('p', ask1.piece ? `Nothing of theirs can legally take the ${({ p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' })[ask1.piece]} on ${ask1.square} after this move.` : 'There is nothing there for them to take.'),
         h('div.ac-actions', h('button.btn.small', { type: 'button', onclick: () => theirReplies('So what can they do?', ask1) }, 'What can they do instead?')));
       return;
     }
     const node = waiting(q, `Playing out ${ask1.replySan}…`);
     let res = null;
-    try { res = await analyzeReply(await engine(), ask1, DEEP.depth ? { depth: DEEP.depth - 2, movetime: 2500 } : undefined); } catch (e) { res = null; }
+    try { res = await analyzeReply(await engine(), ask1); } catch (e) { res = null; }
     if (!alive) return;
     const t = replyText(res, { learner: learner() });
     if (!res) { replace(node, h('p', t.paragraphs[0])); return; }
@@ -261,7 +268,7 @@ export function askCoach(o) {
     if (end && end.chess.isGameOver()) { push(q, h('h4', 'There is no reply'), h('p', end.chess.isCheckmate() ? `${end.moves[end.moves.length - 1].san} is checkmate: they cannot take anything or move anywhere.` : 'The game is over after that move.')); return; }
     const node = waiting(q, 'Looking at their best answers…');
     let res = null;
-    try { res = await replyOptionsFor(await engine(), at, { depth: DEEP.depth - 3, movetime: 2500 }); } catch (e) { res = null; }
+    try { res = await replyOptionsFor(await engine(), at); } catch (e) { res = null; }
     if (!alive) return;
     if (!res || !res.options.length) { replace(node, h('p', 'There is no reply to check here (the game may be over, or the engine is busy).')); return; }
     const full = play(at.fen, at.prefix || []).fen;
@@ -377,5 +384,5 @@ export function askCoach(o) {
   }
   refresh();
 
-  return { el, refresh, ask, restore, setFocus, theirReplies: (at, q = null) => theirReplies(q, at), whyMove: (fen, uci, q = null) => whyMove(q, fen, uci), compare: (fen, a, b, q = null) => compare(q, fen, a, b), whyNot: (fen, cap, played, q = null) => whyNot(q, fen, cap, played), bestMove: (fen, q = null) => bestMove(q, fen), plans: (fen, q = null) => plans(q, fen), threats: (fen, q = null) => threats(q, fen), destroy: () => { alive = false; restore(); } };
+  return { el, refresh, ask, restore, setFocus, checkReply: (fen, uci, reply, replySan, q) => answerReply(q, { kind: 'reply', fen, prefix: [], uci, reply, replySan }), theirReplies: (at, q = null) => theirReplies(q, at), whyMove: (fen, uci, q = null) => whyMove(q, fen, uci), compare: (fen, a, b, q = null) => compare(q, fen, a, b), whyNot: (fen, cap, played, q = null) => whyNot(q, fen, cap, played), bestMove: (fen, q = null) => bestMove(q, fen), plans: (fen, q = null) => plans(q, fen), threats: (fen, q = null) => threats(q, fen), destroy: () => { alive = false; restore(); } };
 }

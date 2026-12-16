@@ -7,6 +7,8 @@ import { h, icon } from './ui.js';
 import { askCoach } from './askcoach.js';
 import { legalTargetsFor, checkSquare } from './chessutil.js';
 import { freeCaptures } from './moveidea.js';
+import { evaluateMove, topMoves, judgeWords } from './deepjudge.js';
+import { engineSafe } from './chessutil.js';
 import { playForMove } from './sound.js';
 
 const uciOf = (m) => m.from + m.to + (m.promotion || '');
@@ -22,6 +24,7 @@ const label = (fen, san) => { const p = fen.split(' '); return `${p[5]}${p[1] ==
  * @param o.side        the learner's colour (to say "you" and "they")
  * @param o.focusIndex  which move to explain first (default: the last one); focusFen/focusUci pick it by position instead
  * @param o.compareWith a second move to set against focusUci at the start (e.g. the engine's choice)
+ * @param o.play        moves (UCI) to put on the board straight away, to talk about the position they lead to
  * @param o.whyNotUci   start by asking why the game move was played instead of this capture
  * @param o.onClose     called when the panel is closed (not when close(true) is called by the host)
  */
@@ -45,7 +48,7 @@ export function coachPanel(o) {
   const who = (c) => (o.side ? (c === o.side ? 'you' : 'they') : SIDE[c]);
 
   const ac = askCoach({ ctx: o.ctx, board, title: 'Ask anything about this position',
-    getFens: () => (line.length ? [nowFen(), baseFen()] : [baseFen()]),
+    getFens: () => (line.length ? [nowFen(), lastStep ? lastStep.fen : baseFen(), baseFen()] : [baseFen()]),
     getSide: () => o.side || null,
     getBook: () => { const g = gameMove(); return !line.length && g ? [{ fen: baseFen(), uci: uciOf(g), san: g.san }] : []; } });
 
@@ -57,18 +60,56 @@ export function coachPanel(o) {
   const btnNext = h('button.btn.small', { type: 'button', onclick: () => goTo(at + 1), 'aria-label': 'Next move' }, icon('right', 15));
   const btnLast = h('button.btn.small', { type: 'button', onclick: () => goTo(fens.length - 1), 'aria-label': 'Last move' }, icon('last', 15));
   const btnReset = h('button.btn.small.hidden', { type: 'button', onclick: () => goTo(at) }, icon('undo', 14), 'Back to the game position');
+  const replyNote = h('div.cp-reply');
+  const takeChips = h('div.askcoach-chips');
+  const btnBack = h('button.btn.small.hidden', { type: 'button', onclick: () => backOne() }, icon('left', 14), 'Undo one');
   const btnEngine = h('button.btn.small', { type: 'button', onclick: () => engineAnswers() }, icon('cpu', 14), 'Engine plays a move');
   const el = h('div.card.coach-panel',
     h('div.row.between', h('b', icon('graduation', 16), ' ', o.title || 'Explore with the coach'), h('button.btn.small.primary', { type: 'button', onclick: () => close() }, 'Back to the game')),
     moves.length ? h('div.row.tight.cp-nav', btnFirst, btnPrev, posLabel, btnNext, btnLast) : posLabel,
     h('p.small.muted.m0', 'Play any move on the board, for either side, and I will compare it with the game and the engine. Tap a question below, or type your own.'),
-    chips, h('div.row.tight', btnReset, btnEngine), tryNote, ac.el);
+    replyNote, takeChips, chips, h('div.row.tight', btnBack, btnReset, btnEngine), tryNote, ac.el);
   host.append(el);
 
   function show(lastMove) {
     board.clearOverlays();
     board.setPosition(nowFen(), { lastMove: lastMove ? { from: lastMove.from, to: lastMove.to } : null, animate: false, check: checkSquare(chess) });
     board.setInteractive(true);
+  }
+  /** The position on the board came from `uci` played in `prev`: say what their best answer is, and draw it. */
+  let watching = 0, lastStep = null;
+  async function watchReply() {
+    const my = ++watching, step = lastStep;
+    takeChips.replaceChildren(); replyNote.replaceChildren();
+    if (!step) return;
+    const fen = nowFen(), c = new Chess(fen);
+    const takes = c.moves({ verbose: true }).filter((m) => m.captured && (!m.promotion || m.promotion === 'q')).slice(0, 6);
+    if (takes.length) takeChips.replaceChildren(h('span.xs.muted', `Captures for ${SIDE[c.turn()]}: `), ...takes.map((m) => h('button.chip', { type: 'button', onclick: () => ac.checkReply(step.fen, step.uci, uciOf(m), m.san, `Why can or can't ${who(c.turn())} play ${m.san}?`) }, `${m.san}?`)));
+    if (c.isGameOver() || !engineSafe(fen)) return;
+    replyNote.textContent = 'Checking their best reply…';
+    try {
+      const e = await o.ctx.engine();
+      const r = await evaluateMove(e, step.fen, step.uci);
+      if (!alive || my !== watching || nowFen() !== fen || !r || !r.pv[1]) { if (my === watching) replyNote.replaceChildren(); return; }
+      const reply = r.pv[1];
+      const san = new Chess(fen).move({ from: reply.slice(0, 2), to: reply.slice(2, 4), promotion: reply[4] }).san;
+      const mine = o.side || step.fen.split(' ')[1];
+      replyNote.replaceChildren(h('b', `Best reply for ${SIDE[c.turn()]}: ${san}. `), `After that line ${judgeWords(r.eval, mine)}.`);
+      board.setArrows([{ from: reply.slice(0, 2), to: reply.slice(2, 4), color: '#ff5d5d', opacity: 0.85 }]);
+    } catch (e) { if (alive && my === watching) replyNote.replaceChildren(); }
+  }
+  function backOne() {
+    if (!alive || !line.length) return;
+    ac.restore(); ac.setFocus(null);
+    line.pop(); chess.undo();
+    const prevMove = line[line.length - 1] || (at > 0 ? moves[at - 1] : null);
+    lastStep = stepBefore();
+    show(prevMove); refreshChips(); watchReply();
+  }
+  /** The last move played to reach the board, with the position it was played in. */
+  function stepBefore() {
+    if (line.length) { const c = new Chess(baseFen()); for (const m of line.slice(0, -1)) c.move({ from: m.from, to: m.to, promotion: m.promotion }); return { fen: c.fen(), uci: uciOf(line[line.length - 1]) }; }
+    return at > 0 ? { fen: fens[at - 1], uci: uciOf(moves[at - 1]) } : null;
   }
   function refreshChips() {
     const fen = baseFen(), g = gameMove(), turn = fen.split(' ')[1];
@@ -77,6 +118,7 @@ export function coachPanel(o) {
     } else posLabel.textContent = `Your line: ${line.map((x) => x.san).join(' ')}`;
     btnPrev.disabled = btnFirst.disabled = at <= 0; btnNext.disabled = btnLast.disabled = at >= fens.length - 1;
     btnReset.classList.toggle('hidden', !line.length);
+    btnBack.classList.toggle('hidden', !line.length);
     const f = nowFen(), items = [];
     if (!line.length && g) {
       items.push([`Why ${g.san}?`, () => ac.whyMove(fen, uciOf(g), `Why did ${who(turn)} play ${g.san}?`)]);
@@ -98,6 +140,7 @@ export function coachPanel(o) {
     show(at > 0 ? moves[at - 1] : null);
     tryNote.textContent = '';
     refreshChips();
+    lastStep = stepBefore(); watchReply();
   }
   /** A move you play on the board, for whichever side is to move: compared with the game move and the engine. */
   function tryMove(m) {
@@ -111,6 +154,8 @@ export function coachPanel(o) {
     line.push(mv);
     show(mv);
     refreshChips();
+    lastStep = { fen: before, uci: uciOf(mv) };
+    watchReply();           // queued first, so their best reply shows before the longer explanation
     const turn = before.split(' ')[1];
     if (first && g && uciOf(g) !== uciOf(mv)) {
       tryNote.textContent = `You tried ${mv.san} for ${SIDE[turn]} instead of the game move ${g.san}. Keep moving pieces to follow your line.`;
@@ -155,7 +200,19 @@ export function coachPanel(o) {
   goTo(at);
   // start with the question people ask most: why the move here was played (or, with no moves, what is best)
   const g0 = gameMove();
-  if (o.whyNotUci && g0) ac.whyNot(baseFen(), o.whyNotUci, uciOf(g0), `Why didn't ${who(new Chess(baseFen()).turn())} take?`);
+  if (o.play && o.play.length) {
+    let step = null;
+    for (const u of o.play) {
+      const before = nowFen();
+      let mv; try { mv = chess.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch (e) { break; }
+      line.push(mv); step = { fen: before, uci: u };
+    }
+    if (step) {
+      lastStep = step; show(line[line.length - 1]); refreshChips(); watchReply();
+      ac.setFocus({ fen: step.fen, uci: step.uci });
+      ac.theirReplies({ fen: step.fen, prefix: [], uci: step.uci }, 'What are their best answers?');
+    }
+  } else if (o.whyNotUci && g0) ac.whyNot(baseFen(), o.whyNotUci, uciOf(g0), `Why didn't ${who(new Chess(baseFen()).turn())} take?`);
   else if (o.focusUci && o.compareWith && o.compareWith !== o.focusUci) ac.compare(baseFen(), o.focusUci, o.compareWith);
   else if (o.focusUci && (!g0 || uciOf(g0) !== o.focusUci)) ac.whyMove(baseFen(), o.focusUci);
   else if (g0) ac.whyMove(baseFen(), uciOf(g0), `Why ${g0.san}?`);

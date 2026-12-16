@@ -28,7 +28,7 @@ export function defaults() {
     rating: { value: START_RATING, games: 0, peak: START_RATING, history: [] },
     games: [],
     mistakes: [],
-    puzzles: { rating: 800, solved: 0, attempts: 0, streak: 0, bestStreak: 0, themes: {}, seen: {}, rush: { best: 0, history: [] } },
+    puzzles: { rating: 800, level: 0, cleanRun: 0, solved: 0, attempts: 0, streak: 0, bestStreak: 0, themes: {}, seen: {}, rush: { best: 0, history: [] } },
     lessons: { openings: {}, endgames: {}, middlegames: {}, basics: {}, tactics: {}, strategy: {}, academy: {} },
     coachPlay: { games: 0, level: 0, mode: 'guided', habits: {}, lastFocus: null },
     ladder: { passed: 0, results: {} },
