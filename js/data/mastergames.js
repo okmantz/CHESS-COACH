@@ -59,3 +59,27 @@ export const MASTER_GAMES = {
   korchnoi: { white: "Korchnoi", black: "Karpov", year: 1978, site: "Baguio City", result: "1-0", side: 'w',
     moves: 'g3 c5 Bg2 Nc6 e4 g6 d3 Bg7 f4 d6 Nf3 Nf6 O-O O-O c3 Rb8 Qe2 Ne8 Be3 Nc7 d4 cxd4 cxd4 Bg4 Rd1 d5 e5 Qd7 Nc3 Rfc8 Qf1 b5 h3 Bxf3 Bxf3 b4 Bg4 e6 Na4 Na5 Nc5 Qe8 Be2 Nb7 Nxb7 Rxb7 Rdc1 Qd7 Rc2 b3 axb3 Rxb3 Qc1 Rb7 Ba6 Rcb8 Bxb7 Rxb7 Ra3 h6 Rac3 Nb5 Rc8+ Kh7 R2c6 f6 Kg2 Qf7 Qc2 a5 g4 fxe5 fxe5 a4 Ra8 Na7 Ra6 Qe7 Rxa4 Rc7 Qb3 Nc6 Ra1 Nb4 Rc1 Rc4 Rb8 Rxc1 Bxc1 Qc7 Rxb4 Qxc1 Qd3 h5 Rb6 Bh6 gxh5 Qg5+ Qg3 Qd2+' },
 };
+
+/** More games to guess through, per master, after the one above. Every move is replayed by tests/training.test.mjs. */
+export const EXTRA_GAMES = {
+  fischer: [
+    {"white":"Donald Byrne","black":"Fischer","year":1956,"site":"New York","result":"0-1","side":"b","title":"The Game of the Century","moves":"Nf3 Nf6 c4 g6 Nc3 Bg7 d4 O-O Bf4 d5 Qb3 dxc4 Qxc4 c6 e4 Nbd7 Rd1 Nb6 Qc5 Bg4 Bg5 Na4 Qa3 Nxc3 bxc3 Nxe4 Bxe7 Qb6 Bc4 Nxc3 Bc5 Rfe8+ Kf1 Be6 Bxb6 Bxc4+ Kg1 Ne2+ Kf1 Nxd4+ Kg1 Ne2+ Kf1 Nc3+ Kg1 axb6 Qb4 Ra4 Qxb6 Nxd1 h3 Rxa2 Kh2 Nxf2 Re1 Rxe1 Qd8+ Bf8 Nxe1 Bd5 Nf3 Ne4 Qb8 b5 h4 h5 Ne5 Kg7 Kg1 Bc5+ Kf1 Ng3+ Ke1 Bb4+ Kd1 Bb3+ Kc1 Ne2+ Kb1 Nc3+ Kc1 Rc2#"},
+  ],
+  morphy: [
+    {"white":"Paulsen","black":"Morphy","year":1857,"site":"New York","result":"0-1","side":"b","title":"The queen sacrifice against Paulsen","moves":"e4 e5 Nf3 Nc6 Nc3 Nf6 Bb5 Bc5 O-O O-O Nxe5 Re8 Nxc6 dxc6 Bc4 b5 Be2 Nxe4 Nxe4 Rxe4 Bf3 Re6 c3 Qd3 b4 Bb6 a4 bxa4 Qxa4 Bd7 Ra2 Rae8 Qa6 Qxf3 gxf3 Rg6+ Kh1 Bh3 Rd1 Bg2+ Kg1 Bxf3+ Kf1 Bg2+ Kg1 Bh3+ Kh1 Bxf2 Qf1 Bxf1 Rxf1 Re2 Ra1 Rh6 d4 Be3"},
+  ],
+  anderssen: [
+    {"white":"Anderssen","black":"Dufresne","year":1852,"site":"Berlin","result":"1-0","side":"w","title":"The Evergreen Game","moves":"e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5 d4 exd4 O-O d3 Qb3 Qf6 e5 Qg6 Re1 Nge7 Ba3 b5 Qxb5 Rb8 Qa4 Bb6 Nbd2 Bb7 Ne4 Qf5 Bxd3 Qh5 Nf6+ gxf6 exf6 Rg8 Rad1 Qxf3 Rxe7+ Nxe7 Qxd7+ Kxd7 Bf5+ Ke8 Bd7+ Kf8 Bxe7#"},
+  ],
+  lasker: [
+    {"white":"Lasker","black":"Bauer","year":1889,"site":"Amsterdam","result":"1-0","side":"w","title":"The two-bishop sacrifice","moves":"f4 d5 e3 Nf6 b3 e6 Bb2 Be7 Bd3 b6 Nc3 Bb7 Nf3 Nbd7 O-O O-O Ne2 c5 Ng3 Qc7 Ne5 Nxe5 Bxe5 Qc6 Qe2 a6 Nh5 Nxh5 Bxh7+ Kxh7 Qxh5+ Kg8 Bxg7 Kxg7 Qg4+ Kh7 Rf3 e5 Rh3+ Qh6 Rxh6+ Kxh6 Qd7 Bf6 Qxb7 Kg7 Rf1 Rab8 Qd7 Rfd8 Qg4+ Kf8 fxe5 Bg7 e6 Rb7 Qg6 f6 Rxf6+ Bxf6 Qxf6+ Ke8 Qh8+ Ke7 Qg7+ Kxe6 Qxb7 Rd6 Qxa6 d4 exd4 cxd4 h4 d3 Qxd3"},
+  ],
+  capablanca: [
+    {"white":"Capablanca","black":"Marshall","year":1918,"site":"New York","result":"1-0","side":"w","title":"Defusing the Marshall Attack","moves":"e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 O-O c3 d5 exd5 Nxd5 Nxe5 Nxe5 Rxe5 Nf6 Re1 Bd6 h3 Ng4 Qf3 Qh4 d4 Nxf2 Re2 Bg4 hxg4 Bh2+ Kf1 Bg3 Rxf2 Qh1+ Ke2 Bxf2 Bd2 Bh4 Qh3 Rae8+ Kd3 Qf1+ Kc2 Bf2 Qf3 Qg1 Bd5 c5 dxc5 Bxc5 b4 Bd6 a4 a5 axb5 axb4 Ra6 bxc3 Nxc3 Bb4 b6 Bxc3 Bxc3 h6 b7 Re3 Bxf7+"},
+  ],
+  kasparov: [
+    {"white":"Karpov","black":"Kasparov","year":1985,"site":"Moscow","result":"0-1","side":"b","title":"The octopus knight on d3","moves":"e4 c5 Nf3 e6 d4 cxd4 Nxd4 Nc6 Nb5 d6 c4 Nf6 N1c3 a6 Na3 d5 cxd5 exd5 exd5 Nb4 Be2 Bc5 O-O O-O Bf3 Bf5 Bg5 Re8 Qd2 b5 Rad1 Nd3 Nab1 h6 Bh4 b4 Na4 Bd6 Bg3 Rc8 b3 g5 Bxd6 Qxd6 g3 Nd7 Bg2 Qf6 a3 a5 axb4 axb4 Qa2 Bg6 d6 g4 Qd2 Kg7 f3 Qxd6 fxg4 Qd4+ Kh1 Nf6 Rf4 Ne4 Qxd3 Nf2+ Rxf2 Bxd3 Rfd2 Qe3 Rxd3 Rc1 Nb2 Qf2 Nd2 Rxd1+ Nxd1 Re1+"},
+  ],
+};
+
+export const gamesOf = (id) => [MASTER_GAMES[id], ...(EXTRA_GAMES[id] || [])].filter(Boolean);
