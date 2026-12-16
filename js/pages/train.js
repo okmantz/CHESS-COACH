@@ -7,7 +7,7 @@ import { Board } from '../board.js';
 import { legalTargetsFor, checkSquare, uciOf, engineSafe } from '../chessutil.js';
 import { THEME_LABELS, TAGS } from '../coach.js';
 import { winPct } from '../analysis.js';
-import { PUZZLES } from '../data/puzzles.js';
+import { allPuzzles, loadPack, nextLevel, choosePuzzle } from '../puzzlelevel.js';
 import { trackPlan } from '../plan.js';
 import { play as sfx, playForMove } from '../sound.js';
 import { statBox, emptyState } from '../components.js';
@@ -39,9 +39,6 @@ const THEMES = [
   ['promotion', 'Promotion', 'Get a pawn to the end.'],
 ];
 const BOXES = [0, 1, 3, 7, 14, 30];
-
-const puzzleId = (p) => p.f.split(' ').slice(0, 2).join(' ').replace(/\//g, '').slice(0, 40) + p.m[0];
-const withId = PUZZLES.map((p) => ({ ...p, id: puzzleId(p) }));
 
 export default async function trainPage(view, ctx) {
   const mode = ctx.params[0] || 'hub';
@@ -169,30 +166,36 @@ function rememberMiss(puzzle, fen, want, mv) {
     tag: t.includes('mate') ? 'missed-mate' : t.includes('hangingPiece') ? 'missed-capture' : t.includes('defensive') ? 'allowed-tactic' : 'missed-tactic' });
 }
 
-function pickPuzzle(theme, exclude, targetShift = 0) {
+const levelNow = () => { const p = store.get().puzzles; return p.level || p.rating; };
+/** Move the difficulty after an answer (once per puzzle). */
+function moveLevel(result) {
+  store.update((s) => {
+    const p = s.puzzles;
+    p.cleanRun = result.clean ? (p.cleanRun || 0) + 1 : 0;
+    p.level = nextLevel(p.level || p.rating, { ...result, streak: p.cleanRun });
+  });
+}
+
+function pickPuzzle(theme, exclude, target = levelNow()) {
   const s = store.get().puzzles;
-  let pool = withId.filter((p) => (!theme || theme.split(',').some((t) => p.t.includes(t))) && !exclude.has(p.id));
+  let pool = allPuzzles().filter((p) => (!theme || theme.split(',').some((t) => p.t.includes(t))) && !exclude.has(p.id));
   if (!pool.length) return null;
   // learn from your results: with no theme chosen, one puzzle in three comes from the tactic you miss most
   const weak = theme ? null : weakTheme(s);
-  if (weak && Math.random() < 0.35) { const w = pool.filter((p) => p.t.includes(weak)); if (w.length) pool = w; }
-  const target = s.rating + targetShift;
-  const fresh = pool.filter((p) => !s.seen[p.id]);
-  const list = fresh.length ? fresh : pool.sort((a, b) => (s.seen[a.id].t - s.seen[b.id].t));
-  const scored = list.map((p) => ({ p, d: Math.abs(p.r - target) + Math.random() * 120 })).sort((a, b) => a.d - b.d);
-  return scored[0].p;
+  if (weak && Math.random() < 0.35) { const w = pool.filter((p) => p.t.includes(weak) && Math.abs(p.r - target) <= 150); if (w.length) pool = w; }
+  return choosePuzzle(pool, target, s.seen);
 }
 
 /* puzzle runner -------------------------------------------------------- */
 function puzzleRunner(root, ctx, cfg, back) {
   const ui = puzzleBoardUI(ctx);
   const used = new Set();
-  let solvedHere = 0, done = 0, current = null, failedFlag = false, alive = true;
+  let solvedHere = 0, done = 0, current = null, failedFlag = false, alive = true, startedAt = 0;
   const title = h('h2', { style: { margin: 0 } });
   const status = h('div.pz-status');
   const meta = h('div.small.muted');
   const info = h('div');
-  const btnHint = h('button.btn', { onclick: () => { failedFlag = true; ui.showHint(); } }, icon('bulb', 16), 'Hint');
+  const btnHint = h('button.btn', { onclick: () => { miss(); ui.showHint(); } }, icon('bulb', 16), 'Hint');
   const btnSol = h('button.btn', { onclick: () => giveUp() }, icon('eye', 16), 'Solution');
   // once the puzzle is over, Hint and Solution leave the bar so Next (and Ask the coach) always fit on a phone
   const showTry = (on) => { btnHint.disabled = btnSol.disabled = !on; btnHint.classList.toggle('hidden', !on); btnSol.classList.toggle('hidden', !on); };
@@ -249,29 +252,40 @@ function puzzleRunner(root, ctx, cfg, back) {
   ui.on(async (clean) => {
     if (!alive) return;
     const p = current; const ok = clean && !failedFlag;
-    store.recordPuzzle(p.t, ok, p.id, p.r); ctx.refreshChrome();
+    const before = store.get().puzzles.rating;
+    // a puzzle already missed was recorded then; recording it again would count one mistake twice
+    if (ok) { store.recordPuzzle(p.t, true, p.id, p.r); moveLevel({ clean: true, seconds: (Date.now() - startedAt) / 1000, moves: Math.ceil(p.m.length / 2) }); ctx.refreshChrome(); }
+    else miss();
     trackPlan({ kind: 'puzzles', themes: p.t });
     done++; if (ok) solvedHere++;
     sfx(ok ? 'win' : 'move');
     status.className = 'pz-status ' + (ok ? 'good' : ''); status.replaceChildren(icon('check', 18), ok ? 'Solved!' : 'Solved — with help');
     isOver = true; setNext(true); showTry(false);
     const r = store.get().puzzles.rating;
-    info.replaceChildren(h('div.small.muted.mt', `Puzzle rating ${r}`));
+    info.replaceChildren(h('div.small.muted.mt', ok ? `Puzzle rating ${r} (+${Math.max(0, r - before)}). Next one aims at about ${levelNow()}.` : `Puzzle rating ${r}. Next one aims at about ${levelNow()}.`));
     refreshProg();
     markDaily('puzzle');
     review(p);
   }, () => {}, (mv) => {
-    failedFlag = true;
+    miss();
     status.className = 'pz-status bad'; status.replaceChildren(icon('x', 18), `${mv.san} isn't it — try again`);
     const at = ui.state.chess.fen(), want = current.m[ui.state.idx], tried = mv.from + mv.to + (mv.promotion || '');
     info.replaceChildren(h('button.play-chip.mt-s', { onclick: () => info.replaceChildren(whyNotPanel({ ctx, fen: at, uci: tried, bestUci: want })) }, icon('eye', 14), `Why not ${mv.san}?`));
-    if (!current._failed) rememberMiss(current, at, want, mv);
-    if (!current._failed) { current._failed = true; store.recordPuzzle(current.t, false, current.id, current.r); ctx.refreshChrome(); }
+    if (!current._remembered) { current._remembered = true; rememberMiss(current, at, want, mv); }
   });
 
+  /** The first wrong move, hint, skip or "Solution" counts once: rating and difficulty both come down. */
+  function miss() {
+    failedFlag = true;
+    if (!current || current._failed) return;
+    current._failed = true;
+    const before = store.get().puzzles.rating;
+    store.recordPuzzle(current.t, false, current.id, current.r); moveLevel({ clean: false }); ctx.refreshChrome();
+    info.replaceChildren(h('div.small.muted.mt', `Puzzle rating ${store.get().puzzles.rating} (${store.get().puzzles.rating - before}). The next one will be easier.`));
+  }
   function refreshProg() { prog.textContent = cfg.count ? `${done}/${cfg.count}` : `${solvedHere} solved`; }
   function giveUp() {
-    failedFlag = true; if (!current._failed) { current._failed = true; store.recordPuzzle(current.t, false, current.id, current.r); }
+    miss();
     const sol = ui.solution(); ui.reveal();
     status.className = 'pz-status bad'; status.replaceChildren(icon('eye', 18), `Solution: ${sol.join(' ')}`);
     isOver = true; setNext(true); showTry(false); done++; refreshProg();
@@ -281,18 +295,18 @@ function puzzleRunner(root, ctx, cfg, back) {
   function next(fromButton = false) {
     // skipping an unfinished puzzle: it counts as seen and not solved
     if (fromButton && current && !isOver) {
-      if (!current._failed) { current._failed = true; store.recordPuzzle(current.t, false, current.id, current.r); ctx.refreshChrome(); }
+      miss();
       done++; refreshProg();
     }
     clearAfter();
     if (cfg.count && done >= cfg.count) { finishSet(); return; }
-    const p = pickPuzzle(theme, used, 0);
+    const p = pickPuzzle(theme, used);
     if (!p) { document.body.classList.remove('in-learn'); root.replaceChildren(h('div.card', emptyState('target', 'You have seen every puzzle in this set', 'Try another theme — more puzzles are added over time.', h('button.btn.primary', { onclick: back }, 'Back')))); return; }
-    used.add(p.id); current = p; failedFlag = false; current._failed = false;
+    used.add(p.id); current = p; failedFlag = false; current._failed = false; current._remembered = false; startedAt = Date.now();
     const col = root.querySelector('.side-col'); if (col) col.scrollTop = 0;
     const me = ui.load(p);
     title.textContent = `${me === 'w' ? 'White' : 'Black'} to move`;
-    meta.textContent = `${p.t.map((t) => THEME_LABELS[t] || t).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3).join(' · ')} · rated ${p.r}`;
+    meta.textContent = `${p.t.map((t) => THEME_LABELS[t] || t).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3).join(' · ')} · rated ${p.estimated ? 'about ' : ''}${p.r}`;
     status.className = 'pz-status'; status.replaceChildren(icon('target', 18), p.t.includes('defensive') ? 'Find the only move that holds.' : p.m.length > 1 ? 'Find the best sequence.' : 'Find the best move.');
     info.replaceChildren(); isOver = false; setNext(false); showTry(true); refreshProg();
   }
@@ -304,7 +318,9 @@ function puzzleRunner(root, ctx, cfg, back) {
         h('button.btn' + (ctx.query.flow ? '' : '.primary'), { onclick: () => { done = 0; solvedHere = 0; used.clear(); root.replaceChildren(...[]); teardownAndRestart(); } }, 'Another set'), h('button.btn', { onclick: back }, 'Done'))));
   }
   const teardownAndRestart = () => { alive = false; ctx.navigate(`#/train/puzzles?${theme ? 'theme=' + theme + '&' : ''}n=${cfg.count || 5}${ctx.query.from ? '&from=' + ctx.query.from : ''}${ctx.query.flow ? '&flow=1' : ''}`); location.reload(); };
-  next();
+  // the stronger puzzles load first, so your level has somewhere to go
+  title.textContent = 'Loading puzzles…';
+  loadPack().then(() => { if (alive) next(); });
   return () => { alive = false; clearAfter(); ui.board.destroy(); document.body.classList.remove('in-learn'); };
 }
 
@@ -326,9 +342,10 @@ function rushRunner(root, ctx, back) {
     h('div.game-layout.learn-layout', h('div.board-col', h('div.board-box', ui.board.el)),
       h('div.side-col', h('div.card.center.rush-card', clock, scoreEl, h('div.xs.muted', 'solved'), strikeEl), status, h('div.learn-actions', startBtn))));
   ui.state.locked = true;
+  loadPack();
   const lvl = () => store.get().puzzles.rating - 250 + score * 55;
   function nextP() {
-    const p = pickPuzzle(null, used, lvl() - store.get().puzzles.rating);
+    const p = pickPuzzle(null, used, lvl());
     if (!p) return end('No more puzzles');
     used.add(p.id); current = p; ui.load(p);
     status.className = 'pz-status'; status.replaceChildren(icon('target', 18), `${ui.state.chess.turn() === 'w' ? 'White' : 'Black'} to move`);
@@ -344,7 +361,11 @@ function rushRunner(root, ctx, back) {
     setTimeout(() => { if (running) nextP(); }, 600);
   }
   function start() {
-    running = true; startBtn.classList.add('hidden'); const t0 = Date.now();
+    startBtn.disabled = true;
+    loadPack().then(() => { if (alive && !running) go(); });
+  }
+  function go() {
+    running = true; startBtn.disabled = false; startBtn.classList.add('hidden'); const t0 = Date.now();
     nextP();
     timer = setInterval(() => { left = total - (Date.now() - t0); clock.textContent = fmtTime(left); clock.classList.toggle('low', left < 20000); if (left <= 0) end("Time's up"); }, 100);
   }
