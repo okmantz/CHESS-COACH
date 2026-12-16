@@ -80,7 +80,7 @@ export function calcTrainer(root, ctx, { back } = {}) {
       done++; lastId = pos.id; used.add(pos.fen);
       store.update((s) => { s.calcSeen = s.calcSeen || {}; s.calcSeen[pos.id] = Date.now(); });
       tag.textContent = `${done}/${N}`;
-      status.textContent = `${pos.source}. ${SIDE[pos.color]} to move.`;
+      status.textContent = `${SIDE[pos.color]} to move. ${pos.source}.`;
       board.flip(pos.color);
       board.setPosition(pos.fen, { check: checkSquare(new Chess(pos.fen)) });
       let ended = false;

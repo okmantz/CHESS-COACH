@@ -261,7 +261,7 @@ function session(root, ctx, { stage = null, letter = null, n = 5, onExit, onSwit
     info = null; forcing = null; myMove = null;
     board.flip(pos.color); board.setInteractive(false); resetBoard();
     tag.textContent = `${letter ? `${SCOPE[letter].letter} drill` : st ? st.name : 'SCOPE'} · ${done + 1}/${n}`;
-    status.textContent = `${pos.source}. ${SIDE[pos.color]} to move.${pos.endgame ? ' Endgame: two extra questions under O.' : ''}`;
+    status.textContent = `${SIDE[pos.color]} to move. ${pos.source}.${pos.endgame ? ' Endgame: two extra questions under O.' : ''}`;
     info = analyse(pos.fen, pos.color).catch((e) => { console.warn(e); return null; });
     // the forcing-move scan takes a moment on a phone: start it now, while you look at the board
     forcing = new Promise((resolve) => setTimeout(() => { try { resolve(forcingMoves(pos.fen)); } catch (e) { console.warn(e); resolve([]); } }, 30));

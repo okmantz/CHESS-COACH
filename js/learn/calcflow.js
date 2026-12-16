@@ -13,6 +13,7 @@ import { recordMiss } from '../adapt.js';
 import { play as sfx } from '../sound.js';
 import { checkMove, compareCandidates, diagnose, moveKind, sanFor, after } from '../calclogic.js';
 import { logSkill, addRetry, gradeRetry } from '../weakness.js';
+import { whyWorse, captionOf } from '../positional.js';
 
 const GREEN = '#3fbf7f', BLUE = '#4aa3ff', RED = '#ff5d5d', AMBER = '#e0a13a';
 const SIDE = { w: 'White', b: 'Black' };
@@ -174,6 +175,7 @@ export function bestMoveFlow(o) {
       return h('div.calc-row', { class: x.ok ? 'good' : x.uci === chosen.uci ? 'bad' : '' },
         h('div.row.between', h('b', `${san}${x.uci === chosen.uci ? ' (your choice)' : x.mine ? '' : ' (not on your list)'}`), h('span.xs.muted', x === rows[0] ? 'best' : x.ok ? 'just as good' : evalWords(x.eval, me))),
         h('div.small', reply ? `Their best answer: ${reply}. ` : '', x === rows[0] || x.ok ? evalWords(x.eval, me) : `Result: ${evalWords(x.eval, me)}`),
+        h('ul.small.dl-why', (x.ok ? [captionOf(pos.fen, x.uci, true)] : whyWorse(pos.fen, x.pv, rows[0].pv)).filter(Boolean).map((t) => h('li', t))),
         h('div.xs.muted', pvToSan(pos.fen, x.pv, 7)),
         h('div.ac-actions.ac-steps', x.pv.slice(0, 6).map((u, i) => h('button.chip', { type: 'button', onclick: () => { const c = new Chess(pos.fen); for (const m of x.pv.slice(0, i + 1)) c.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] }); position(c.fen(), u); } }, sanFor(x.pv.slice(0, i).reduce((f, m) => after(f, m), pos.fen), u)))));
     };
