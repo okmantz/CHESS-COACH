@@ -1,11 +1,11 @@
-// Builds data/puzzle-pack.json (stronger puzzles, up to ~2900) from the Lichess puzzle database, which is released under CC0.
+// Builds data/puzzle-pack.json (puzzles rated 600 to ~2900) from the Lichess puzzle database, which is released under CC0.
 // Reads the database CSV on stdin:  curl -L https://database.lichess.org/lichess_db_puzzle.csv.zst | zstd -dc | node scripts/import-lichess.mjs
 // The GitHub action "Build puzzle pack" does exactly that and commits the result.
 import fs from 'node:fs';
 import readline from 'node:readline';
 import { Chess } from '../vendor/chess.js';
 
-const PER_BAND = +(process.env.PER_BAND || 250), MIN = 1200, MAX = 2900, BAND = 100;
+const PER_BAND = +(process.env.PER_BAND || 250), MIN = 600, MAX = 2900, BAND = 100;
 const KEEP = ['fork', 'pin', 'skewer', 'discoveredAttack', 'hangingPiece', 'sacrifice', 'promotion', 'mateIn1', 'mateIn2', 'mateIn3', 'defensiveMove', 'mate', 'endgame', 'quietMove'];
 const RENAME = { discoveredAttack: 'discovered', defensiveMove: 'defensive' };
 const bands = new Map();
