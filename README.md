@@ -181,6 +181,10 @@ Learn → Middlegames now has a Masterclass: Kasparov (attackers must outnumber 
 - **Learning** (`js/weakness.js`): misses in puzzles, drills, SCOPE, calculation and games are saved, come back by spaced repetition, and build the "What is costing you most" list on Today. One puzzle in three (no theme chosen) comes from your weakest tactic.
 - **Tournament prep openings**: 2 / 3 / 5 Key variations of each opening for Warm-up / Quick / Full, drawn from a shuffled bag so all five come round before any repeats.
 
+## Opening to middlegame (update 5)
+- **Opening → Middlegame** (`#/train/lines`, also on Today; `js/learn/lines.js`): drill a repertoire line or key variation, then keep playing 6, 12 or 20 middlegame decisions. Each one: list two to four candidates, step through where each leads, judge the ending, choose, and read why one is better. The engine plays their reply and the game goes on from your position. "Next position" is always available.
+- **Why a move is worse** (`js/positional.js`, tested in `tests/positional.test.mjs`): plain-language reasons from comparing the two resulting positions. SCOPE and calculation verdicts use it too.
+
 ## SCOPE: what to look for (Train > Tactics, under Checks, captures, threats)
 CCTA tells you which moves to look at; SCOPE tells you what to look for, on every move that is not forced:
 **S**afety (is everything of yours safe, what do they threaten), **C**CTA (every check, capture and threat, with the
