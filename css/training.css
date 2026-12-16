@@ -80,3 +80,20 @@
 .pick-row.on { background: rgba(95, 200, 143, .08); }
 .line-pick[aria-pressed="true"] { color: var(--gold, #f5b83d); }
 .var-row .line-pick { margin-right: 4px; }
+
+/* Opening → Middlegame trainer */
+.dl-course { border-top: 1px solid var(--border-soft); padding: 8px 0; }
+.dl-course .row { gap: 8px; }
+.dl-select { width: 100%; margin-top: 6px; min-height: 42px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: inherit; padding: 0 10px; font: inherit; font-size: .9rem; }
+.dl-check { display: flex; gap: 10px; align-items: flex-start; font-size: .88rem; }
+.dl-check input { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
+.dl-extra > * { margin-top: 8px; }
+.dl-idea { border-left: 3px solid var(--accent); padding-left: 10px; margin-top: 8px; }
+.dl-result { border-top: 1px solid var(--border-soft); margin-top: 10px; padding-top: 10px; }
+.dl-result ul .good { color: var(--good); }
+.dl-result ul .bad, .dl-no { color: var(--bad, #ef6b6b); }
+.dl-ok { color: var(--good); }
+.dl-change { background: none; border: 0; padding: 3px 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.dl-picks { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.dl-why { margin: 6px 0; padding-left: 18px; }
+.dl-why li { margin-bottom: 3px; }
