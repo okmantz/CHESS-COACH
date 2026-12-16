@@ -598,7 +598,7 @@ function session(root, ctx, { stage = null, letter = null, n = 5, onExit, onSwit
     let r = null;
     try {
       const e = await engine();
-      if (engineSafe(fenAfter)) r = await withTimeout(checkMove(e, fenAfter, mv ? uciOf(mv) : (await e.go({ fen: fenAfter, depth: 12, movetime: 800, multipv: 1 })).bestmove), 25000, 'Checking');
+      if (engineSafe(fenAfter)) r = await withTimeout(checkMove(e, fenAfter, mv ? uciOf(mv) : (await e.go({ fen: fenAfter, depth: 12, movetime: 800, multipv: 1 })).bestmove), 60000, 'Checking');
     } catch (er) { console.warn(er); r = null; }
     if (!alive || my !== token) return;
     chess = new Chess(pos.fen);

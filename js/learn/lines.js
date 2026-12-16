@@ -11,10 +11,11 @@ import { legalTargetsFor, checkSquare, engineSafe, uciOf } from '../chessutil.js
 import { withTimeout } from '../safeengine.js';
 import { abandonEngineWork } from '../engine-host.js';
 import { pvToSan } from '../coach.js';
-import { evalWords, passFen } from '../talklogic.js';
+import { passFen } from '../talklogic.js';
 import { threatIsReal } from '../thinking.js';
 import { planFor, positionScan, moveIdeas } from '../ideas.js';
-import { compareCandidates, checkMove, diagnose, moveKind, sanFor } from '../calclogic.js';
+import { compareCandidates, diagnose, moveKind, sanFor } from '../calclogic.js';
+import { judgeMoves, evaluateMove, judgeWords, readFits, GRADE_WORDS } from '../deepjudge.js';
 import { logSkill, addRetry, gradeRetry, dueRetries } from '../weakness.js';
 import { recordMiss, result, noteTraining } from '../adapt.js';
 import { recordAttempt, keysOf } from '../myrep.js';
@@ -71,7 +72,7 @@ export function linesTrainer(root, ctx, { back } = {}) {
         h('div.mt', h('b', 'The opening part')), chips(OPENING_MODES, o.mode, (id) => set((x) => { x.mode = id; })),
         h('div.xs.muted.mt-s', OPENING_MODES.find((m) => m[0] === o.mode)[2]),
         h('div.mt', h('b', 'Middlegame decisions per position')), chips(LENGTHS.map((n) => [n, String(n)]), o.length, (n) => set((x) => { x.length = n; })),
-        h('label.dl-check.mt', h('input', { type: 'checkbox', checked: o.guess ? true : null, onchange: (e) => set((x) => { x.guess = e.target.checked; }) }), h('span', 'Make me find their best reply before the line is shown')),
+        h('label.dl-check.mt', h('input', { type: 'checkbox', checked: o.findReply ? true : null, onchange: (e) => set((x) => { x.findReply = e.target.checked; }) }), h('span', 'Make me find their best reply before the line is shown')),
         h('button.btn.primary.block.big.mt', { type: 'button', onclick: () => run({}) }, icon('play', 18), 'Start')),
       due ? h('div.card', h('b', `${due} position${due === 1 ? '' : 's'} you missed here ${due === 1 ? 'is' : 'are'} due`), h('button.btn.block.mt-s', { type: 'button', onclick: () => run({ retry: true }) }, icon('repeat', 16), 'Replay them')) : null,
       st.decisions ? h('div.card', h('b', 'Your middlegame so far'),
@@ -100,7 +101,7 @@ export function linesTrainer(root, ctx, { back } = {}) {
     let item = null, startFen = null, game = null, me = 'w', book = [], ply = 0, slips = 0, wrongHere = 0;
     let decision = 0, limit = saved().opts.length, past = [], info = null, last = null, tally = { n: 0, best: 0 };
     const usedRetries = new Set();
-    let cands = [], rows = null, stories = [], at = 0, seenTo = [], seen = [], reads = [], guessed = [];
+    let cands = [], rows = null, stories = [], at = 0, seenTo = [], seen = [], reads = [], guessed = [], replies = [];
 
     const board = new Board(h('div'), { coords: set.coords, legalDots: set.legalDots, animate: set.animations, autoQueen: true, interactive: false,
       canSelect: (sq) => !!accept && !!accept.chess.get(sq) && accept.chess.get(sq).color === accept.chess.turn(),
@@ -143,6 +144,13 @@ export function linesTrainer(root, ctx, { back } = {}) {
       const out = sans.map((s, i) => { const p = i + (black ? 1 : 0); return `${p % 2 === 0 ? `${first + p / 2}. ` : i === 0 ? `${first}… ` : ''}${s}`; });
       status.textContent = out.length ? out.slice(-6).join(' ') : `${SIDE[me]} to play`;
     }
+    /** The last move's label, with its explanation filled in after the piece has finished moving. */
+    function lastNote() {
+      if (!last) return null;
+      const l = last, text = h('span', ` ${l.note || ''}`);
+      if (!l.note && l.make) setTimeout(() => { if (!alive) return; l.note = l.make(); delete l.make; text.textContent = ` ${l.note}`; }, 260);
+      return h('p.small', h('b', l.label), text);
+    }
     function playOn(uci) {
       const mv = game.move(move(uci));
       playForMove(mv, game.inCheck());
@@ -150,15 +158,15 @@ export function linesTrainer(root, ctx, { back } = {}) {
       trail();
       return mv;
     }
-    function askCoach() {
+    function askCoach(extra = {}) {
       if (coach) return;
       const host = h('div'); panel.append(host);
       held = accept; accept = null;
-      coach = coachPanel({ ctx, board, host, startFen, moves: game.history({ verbose: true }), side: me, title: 'Ask the coach',
+      coach = coachPanel({ ctx, board, host, startFen, moves: game.history({ verbose: true }), side: me, title: 'Ask the coach', ...extra,
         onClose: () => { coach = null; host.remove(); if (held) { accept = held; held = null; } redraw(); } });
       host.scrollIntoView && host.scrollIntoView({ block: 'nearest' });
     }
-    const coachBtn = () => btn('Ask the coach', askCoach, '', 'graduation');
+    const coachBtn = () => btn('Ask the coach', () => askCoach(), '', 'graduation');
     function reset() {
       token++; deaf(); closeCoach(); abandonEngineWork();
       board.setHint([]); board.clearOverlays();
@@ -199,7 +207,7 @@ export function linesTrainer(root, ctx, { back } = {}) {
       const want = book[ply];
       const mine = game.turn() === me;
       tag.textContent = 'Opening';
-      const note = last ? h('p.small', h('b', last.label), last.note ? ` ${last.note}` : '') : null;
+      const note = lastNote();
       show(h('div.card', head(`${item.course.name} · you are ${SIDE[me]}`, line().name), note,
         h('p.small.muted', mine ? (guided ? `Play ${want.san}.${want.note ? ` ${want.note}` : ''}` : 'Play your move from memory.') : 'Their move…')));
       bar(mine ? btn('Show move', () => { slips++; hintMove(want.san); toast(`${want.san}${want.note ? `: ${want.note}` : ''}`); }, '', 'eye') : null,
@@ -210,9 +218,9 @@ export function linesTrainer(root, ctx, { back } = {}) {
           if (!live(my) || coach) return;
           const fen = game.fen();
           const mv = playOn(uciOf(new Chess(fen).move(want.san)));
-          last = { label: `They played ${moveNo(fen, mv.san)}.`, note: want.note || captionOf(fen, uciOf(mv), false) };
+          last = { label: `They played ${moveNo(fen, mv.san)}.`, note: want.note, make: () => captionOf(fen, uciOf(mv), false) };
           ply++; openingTurn();
-        }, 450);
+        }, 220);
         return;
       }
       if (guided) hintMove(want.san);
@@ -226,8 +234,8 @@ export function linesTrainer(root, ctx, { back } = {}) {
         const fen = game.fen();
         deaf(); wrongHere = 0;
         playOn(uciOf(mv));
-        last = { label: `${moveNo(fen, mv.san)} ✓`, note: want.note || captionOf(fen, uciOf(mv), true) };
-        ply++; setTimeout(() => { if (live(my)) openingTurn(); }, 120);
+        last = { label: `${moveNo(fen, mv.san)} ✓`, note: want.note, make: () => captionOf(fen, uciOf(mv), true) };
+        ply++; openingTurn();
         return true;
       });
     }
@@ -239,7 +247,7 @@ export function linesTrainer(root, ctx, { back } = {}) {
       token++; deaf(); closeCoach();
       let lastMv = null, fen = null;
       while (ply < book.length) { fen = game.fen(); try { lastMv = game.move(book[ply].san); } catch (e) { break; } ply++; }
-      if (lastMv) { draw(game.fen(), uciOf(lastMv), true); if (lastMv.color !== me) last = { label: `They played ${moveNo(fen, lastMv.san)}.`, note: captionOf(fen, uciOf(lastMv), false) }; else last = null; }
+      if (lastMv) { draw(game.fen(), uciOf(lastMv), true); const u = uciOf(lastMv), before = fen; last = lastMv.color !== me ? { label: `They played ${moveNo(before, lastMv.san)}.`, make: () => captionOf(before, u, false) } : null; }
       trail();
       openingDone(false);
     }
@@ -261,11 +269,11 @@ export function linesTrainer(root, ctx, { back } = {}) {
       try {
         const e = await engine();
         const fen = game.fen();
-        const r = await withTimeout(e.go({ fen, depth: 14, movetime: 1400 }), 20000, 'Thinking');
+        const r = await withTimeout(e.go({ fen, depth: 16, movetime: 1800 }), 20000, 'Thinking');
         if (!live(my)) return;
         const u = r.lines[0] ? r.lines[0].pv[0] : r.bestmove;
         const mv = playOn(u);
-        last = { label: `They played ${moveNo(fen, mv.san)}.`, note: captionOf(fen, u, false) };
+        last = { label: `They played ${moveNo(fen, mv.san)}.`, make: () => captionOf(fen, u, false) };
         decide();
       } catch (err) { if (live(my)) noEngine(() => openingDone(false)); }
     }
@@ -337,7 +345,7 @@ export function linesTrainer(root, ctx, { back } = {}) {
         tell(col('You', s.mine), col('Them', s.theirs));
       };
       show(h('div.card', head(`${SIDE[me]} to move`, 'What are your candidate moves?'),
-        last ? h('p.small', h('b', last.label), ` ${last.note || ''}`) : null,
+        lastNote(),
         h('p.small.muted', 'Play two to four moves on the board. Each one snaps back.'), chipRow,
         h('div.row.tight.mt-s', h('button.chip', { type: 'button', onclick: threat }, 'Their threat'), h('button.chip', { type: 'button', onclick: scan }, 'Strengths and weaknesses'), h('button.chip', { type: 'button', onclick: plan }, 'Plan')),
         extra));
@@ -351,10 +359,17 @@ export function linesTrainer(root, ctx, { back } = {}) {
         const u = uciOf(mv);
         if (!cands.some((c) => c.uci === u)) {
           if (cands.length >= MAX_CANDIDATES) toast('Four is plenty. Remove one to add another.');
-          else { cands.push({ uci: u, san: mv.san }); sfx('move'); }
+          else {
+            cands.push({ uci: u, san: mv.san }); sfx('move');
+            // think ahead: by the time the list is finished most of the checking is done
+            engine().then((e) => { if (live(my)) return evaluateMove(e, fen, u); }).catch(() => {});
+          }
         }
-        setTimeout(() => { if (live(my) && accept) { board.setPosition(fen, { check: checkSquare(new Chess(fen)), animate: false }); paint(); } }, 160);
-        return false;
+        const next = fenAfter(fen, [u]);
+        board.setInteractive(false); board.clearOverlays();
+        board.setPosition(next, { lastMove: move(u), animate: [move(u)], check: checkSquare(new Chess(next)) });
+        setTimeout(() => { if (live(my) && accept) { board.setPosition(fen, { check: checkSquare(new Chess(fen)), animate: [{ from: mv.to, to: mv.from }] }); board.setInteractive(true); paint(); } }, 450);
+        return true;
       });
     }
     const lastUci = () => { const m = game.history({ verbose: true }).at(-1); return m ? uciOf(m) : null; };
@@ -372,12 +387,15 @@ export function linesTrainer(root, ctx, { back } = {}) {
       const my = token, fen = game.fen();
       deaf(); redraw = () => (rows ? candidateView() : readStep());
       draw(fen);
-      show(h('div.card', head('Calculating', 'Following your candidates…'), spinner('Finding their best answer to each.')));
+      const progress = h('span.muted', 'Finding the moves worth comparing…');
+      show(h('div.card', head('Calculating', 'Checking every move properly…'), h('div.row', h('span.spinner'), progress),
+        h('p.xs.muted', 'Each move is played out and searched on its own, so this takes a few seconds. While you wait: what is their best answer to each?')));
       bar();
+      const onProgress = ({ uci, done, total, confirming }) => { if (live(my)) progress.textContent = `${confirming ? 'Close call, looking deeper at' : 'Checking'} ${sanFor(fen, uci)} (${done + 1} of ${total})`; };
       let got = null;
       try {
         const e = await engine();
-        got = await withTimeout(compareCandidates(e, fen, cands.map((c) => c.uci), { depth: 17, movetime: 2600 }), 40000, 'Calculating');
+        got = await withTimeout(compareCandidates(e, fen, cands.map((c) => c.uci), { onProgress }), 90000, 'Calculating');
         for (const r of got || []) {
           if (r.pv.length >= 6) continue;          // a short line says little about where the move leads: extend it
           const end = fenAfter(fen, r.pv);
@@ -389,10 +407,18 @@ export function linesTrainer(root, ctx, { back } = {}) {
       if (!live(my)) return;
       if (!got || !cands.every((c) => got.some((r) => r.uci === c.uci))) return noEngine(explore);
       rows = got;
-      stories = cands.map((c) => lineStory(fen, rows.find((r) => r.uci === c.uci).pv, { min: 4, max: 8 }));
+      stories = cands.map((c) => storyOf(fen, c.uci));
       at = 0; seenTo = cands.map(() => 1); seen = cands.map((_, i) => stories[i].steps.length <= 1); reads = cands.map(() => null);
-      guessed = cands.map((_, i) => !saved().opts.guess || stories[i].steps.length < 2);
+      replies = cands.map(() => null);
+      guessed = cands.map((_, i) => !saved().opts.findReply || stories[i].steps.length < 2);
       candidateView();
+    }
+    const storyOf = (fen, uci) => lineStory(fen, rows.find((r) => r.uci === uci).pv, { min: 4, max: 8 });
+    /** Open the coach with `ucis` already on the board, so their answers can be tried and argued about. */
+    function discuss(ucis) {
+      closeCoach();
+      draw(game.fen());
+      askCoach({ play: ucis });
     }
     function candidateView() {
       redraw = candidateView;
@@ -419,8 +445,15 @@ export function linesTrainer(root, ctx, { back } = {}) {
           reads[at] ? h('div.mt-s', h('b.small', 'What changed from where you started'),
             h('ul.plain.small', changes.length ? changes.map((c) => h('li', { class: c.tone }, h('button.dl-change', { type: 'button', onclick: () => board.setMarks(Object.fromEntries(c.squares.map((q) => [q, c.tone === 'good' ? 'good' : 'bad']))) }, `${c.tone === 'good' ? '+ ' : '− '}${c.text}`))) : h('li.muted', 'Nothing structural: material, kings and pawns are much as before.'))) : null);
       }
-      const card = h('div.card', tabs, plies,
-        h('p.small.mt-s', h('b', `${step.mine ? 'You' : 'They'}: ${moveNo(step.fenBefore, step.san)}. `), step.text), judge);
+      const g = replies[at];
+      const found = g && k >= 2 ? h('p.small', { class: g.ok ? 'dl-ok' : 'dl-no' }, g.text) : null;
+      const card = h('div.card', tabs, plies, found,
+        h('p.small.mt-s', h('b', `${step.mine ? 'You' : 'They'}: ${moveNo(step.fenBefore, step.san)}. `), step.text),
+        h('div.row.tight',
+          h('button.chip', { type: 'button', onclick: () => discuss([cands[at].uci]) }, `What can they do after ${cands[at].san}?`),
+          g && g.uci !== g.best ? h('button.chip', { type: 'button', onclick: () => discuss([cands[at].uci, g.uci]) }, `Why not ${g.san}?`) : null,
+          k > 1 ? h('button.chip', { type: 'button', onclick: () => discuss(story.steps.slice(0, k).map((x) => x.uci)) }, 'Ask about this position') : null),
+        judge);
       show(card);
       const go = (d) => { seenTo[at] = Math.max(1, Math.min(n, k + d)); candidateView(); };
       const nextUnseen = cands.findIndex((_, i) => !reads[i]);
@@ -435,21 +468,39 @@ export function linesTrainer(root, ctx, { back } = {}) {
     }
     function guessReply(tabs) {
       const my = token, i = at, story = stories[i], mine = story.steps[0], reply = story.steps[1];
-      const done = () => { guessed[i] = true; seenTo[i] = 2; if (story.steps.length === 2) seen[i] = true; };
-      show(h('div.card', tabs, head(`After ${mine.san}`, 'Play their best reply'), h('p.small', 'Look at their checks, then captures, then threats. Play it on the board.')));
+      const done = () => { guessed[i] = true; seenTo[i] = 2; if (stories[i].steps.length === 2) seen[i] = true; };
+      draw(mine.fen, mine.uci, true);
+      show(h('div.card', tabs, head(`After ${mine.san}`, 'Play their best reply'), h('p.small', 'Look at their checks, then captures, then threats. Then ask what your move stopped defending.')));
       bar(btn('Edit list', () => { rows = null; readStep(); }, '', 'undo'), btn('Show me', () => { done(); candidateView(); }, '.primary.grow', 'eye'));
       listen(mine.fen, (mv) => {
         deaf();
+        const u = uciOf(mv), position = game.fen();
+        draw(fenAfter(mine.fen, [u]), u, true);
         (async () => {
-          let ok = uciOf(mv) === reply.uci;
+          let ok = u === reply.uci, best = reply.uci, gap = 0;
           if (!ok) {
-            show(h('div.card', tabs, spinner('Checking your reply…')));
-            try { const e = await engine(); const r = await withTimeout(checkMove(e, mine.fen, uciOf(mv), { depth: 15, movetime: 1200 }), 20000, 'Checking'); ok = !!(r && r.ok); } catch (err) { ok = false; }
+            show(h('div.card', tabs, spinner(`Checking ${mv.san} against their strongest answer…`)));
+            try {
+              const e = await engine();
+              const got = await withTimeout(judgeMoves(e, mine.fen, [u, reply.uci]), 60000, 'Checking');
+              const theirs = got.find((r) => r.uci === u), expected = got.find((r) => r.uci === reply.uci);
+              ok = !!theirs.ok; gap = theirs.gap; best = got[0].uci;
+              // their guess (or another move) turned out stronger than the line we had: follow the stronger one
+              if (expected && !expected.ok) {
+                const row = rows.find((r) => r.uci === cands[i].uci);
+                row.pv = [cands[i].uci, ...got[0].pv]; row.eval = got[0].eval;
+                stories[i] = storyOf(position, cands[i].uci);
+              }
+            } catch (err) { ok = false; }
           }
           if (!live(my)) return;
-          save((d, s) => { d.stats.replies++; if (ok) d.stats.repliesRight++; logSkill(s, `reply-${moveKind(mine.fen, reply.uci)}`, ok); });
+          const theirBest = stories[i].steps[1];
+          const same = u === theirBest.uci;
+          save((d, s) => { d.stats.replies++; if (ok) d.stats.repliesRight++; logSkill(s, `reply-${moveKind(mine.fen, theirBest.uci)}`, ok); });
           sfx(ok ? 'good' : 'bad');
-          toast(ok ? (uciOf(mv) === reply.uci ? 'Yes, that is their best reply.' : `Good. ${mv.san} is as strong as ${reply.san}.`) : `Stronger for them: ${reply.san}.`, ok ? 'good' : undefined);
+          replies[i] = { ok, uci: u, san: mv.san, best: same || ok ? u : theirBest.uci,
+            text: same ? `✓ ${mv.san} is their best reply.` : ok ? `✓ ${mv.san} is as strong as ${theirBest.san}.`
+              : `✗ You expected ${mv.san}. Stronger for them is ${theirBest.san}${gap >= 20 ? ` (by ${(gap / 100).toFixed(1)} pawns)` : ''}.` };
           done(); at = i; candidateView();
         })();
         return true;
@@ -471,11 +522,11 @@ export function linesTrainer(root, ctx, { back } = {}) {
       const ok = d.type === 'right';
       const best = rows[0];
       const listed = cands.some((c) => rows.some((r) => r.uci === c.uci && r.ok));
-      const judged = cands.map((c, j) => ({ j, truth: readOf(rows.find((r) => r.uci === c.uci).eval, me) }));
+      const judged = cands.map((c, j) => { const e = rows.find((r) => r.uci === c.uci).eval; return { j, truth: readOf(e, me), fits: readFits(e, me, reads[j]) }; });
       tally.n++; if (ok) tally.best++;
       save((dl, s) => {
         dl.stats.decisions++; if (ok) dl.stats.best++; if (listed) dl.stats.listed++;
-        for (const x of judged) { dl.stats.reads++; if (reads[x.j] === x.truth) dl.stats.readsRight++; }
+        for (const x of judged) { dl.stats.reads++; if (x.fits) dl.stats.readsRight++; }
         if (d.type !== 'unseen') logSkill(s, 'choice', ok);
         logSkill(s, `cand-${moveKind(fen, best.uci)}`, d.type !== 'unseen');
         if (retry) gradeRetry(s, fen, ok);
@@ -497,7 +548,7 @@ export function linesTrainer(root, ctx, { back } = {}) {
       const title = ok ? (chosen.uci === best.uci ? `${chosen.san} is the best move` : `${chosen.san} is as good as the best move`)
         : d.type === 'chose' ? `You saw ${sanFor(fen, d.best)} and chose ${chosen.san}` : `${bestSan} was not on your list`;
       const read = judged.find((x) => x.j === i);
-      const summary = ok ? (reads[i] === read.truth ? 'You chose well and read the position correctly.' : `Good choice. The position is in fact ${READ_WORDS[read.truth]}, and you called it ${READ_WORDS[reads[i]]}.`)
+      const summary = ok ? (read.fits ? 'You chose well and read the position correctly.' : `Good choice, but you called the position ${READ_WORDS[reads[i]]}. It is ${judgeWords(rows.find((r) => r.uci === chosen.uci).eval, me)}.`)
         : d.type === 'chose' ? 'You found the right move but misjudged the positions. Compare the two endings below.'
           : `The missing candidate is a ${moveKind(fen, best.uci) === 'quiet' ? 'quiet move' : moveKind(fen, best.uci)}. Compare where it leads with your choice.`;
       const ideas = moveIdeas(fen, best.uci, { max: 2 }).map((x) => x.text);
@@ -506,16 +557,20 @@ export function linesTrainer(root, ctx, { back } = {}) {
         const j = cands.findIndex((c) => c.uci === r.uci);
         const san = sanFor(fen, r.uci);
         const note = h('div.xs.muted');
-        const why = r === best ? [captionOf(fen, r.uci, true), ...ideas, ...bestGains] : r.ok ? [captionOf(fen, r.uci, true)] : whyWorse(fen, r.pv, best.pv);
+        const why = r === best ? [captionOf(fen, r.uci, true), ...ideas, ...bestGains] : r.ok ? [captionOf(fen, r.uci, true)] : whyWorse(fen, r.pv, best.pv, { gap: r.eval.mate == null && best.eval.mate == null ? r.gap : null });
         const story = lineStory(fen, r.pv, { min: 4, max: 8 });
-        const truth = readOf(r.eval, me);
+        const fits = j >= 0 && readFits(r.eval, me, reads[j]);
+        const worse = r === best || r.ok ? '' : r.gap >= 20 && r.eval.mate == null && best.eval.mate == null ? `, ${(r.gap / 100).toFixed(1)} pawns behind ${bestSan}` : '';
+        const answer = story.steps[1];
         return h('div.calc-row', { class: r.ok ? 'good' : r.uci === chosen.uci ? 'bad' : '' },
-          h('div.row.between', h('b', `${san}${r.uci === chosen.uci ? ' (your choice)' : j < 0 ? ' (not on your list)' : ''}`), h('span.xs.muted', r === best ? 'best' : r.ok ? 'just as good' : 'weaker')),
-          h('div.small', evalWords(r.eval, me)),
-          j >= 0 ? h('div.xs', { class: reads[j] === truth ? 'dl-ok' : 'dl-no' }, reads[j] === truth ? `✓ You read this position correctly.` : `✗ You called it ${READ_WORDS[reads[j]]}; it is ${READ_WORDS[truth]}.`) : null,
+          h('div.row.between', h('b', `${san}${r.uci === chosen.uci ? ' (your choice)' : j < 0 ? ' (not on your list)' : ''}`), h('span.xs.muted', `${r === best ? 'best' : GRADE_WORDS[r.grade]}${worse}`)),
+          h('div.small', judgeWords(r.eval, me)),
+          answer ? h('div.small', h('b', `Their best reply: ${answer.san}. `), answer.text) : null,
+          j >= 0 ? h('div.xs', { class: fits ? 'dl-ok' : 'dl-no' }, fits ? '✓ You read this position correctly.' : `✗ You called it ${READ_WORDS[reads[j]]}. The engine says otherwise.`) : null,
           h('ul.small.dl-why', [...new Set(why.filter(Boolean))].map((t) => h('li', t))),
           h('div.ac-actions.ac-steps', story.steps.map((s) => h('button.chip', { type: 'button', onclick: () => { draw(s.fen, s.uci, true); note.textContent = `${s.san}: ${s.text}`; } }, s.san))),
-          note);
+          note,
+          h('button.btn.small', { type: 'button', onclick: () => discuss([r.uci]) }, icon('graduation', 14), `Ask about ${san}`));
       };
       const order = [best, ...rows.filter((r) => r !== best && r.uci === chosen.uci), ...rows.filter((r) => r !== best && r.uci !== chosen.uci)];
       show(h('div.card', head('Verdict', title), h('p.small', summary), ...order.map(card),
@@ -536,17 +591,19 @@ export function linesTrainer(root, ctx, { back } = {}) {
       const fen = game.fen();
       draw(fen);
       const mine = playOn(row.pv[0]);
-      show(h('div.card', head('You played', moveNo(fen, mine.san)), h('p.small', captionOf(fen, row.pv[0], true)), spinner('Their turn…')));
+      const why = h('p.small');
+      setTimeout(() => { if (live(my)) why.textContent = captionOf(fen, row.pv[0], true); }, 260);
+      show(h('div.card', head('You played', moveNo(fen, mine.san)), why, spinner('Their turn…')));
       bar();
       if (game.isGameOver()) return finished(game.isCheckmate() ? 'Checkmate. Well played' : 'Drawn position', '');
       try {
-        await wait(900);
+        await wait(650);
         if (!live(my)) return;
         const before = game.fen();
         let u = row.pv[1];
         if (!u) { const e = await engine(); const r = await withTimeout(e.go({ fen: before, depth: 14, movetime: 1400 }), 20000, 'Thinking'); if (!live(my)) return; u = r.lines[0] ? r.lines[0].pv[0] : r.bestmove; }
         const theirs = playOn(u);
-        last = { label: `They played ${moveNo(before, theirs.san)}.`, note: captionOf(before, u, false) };
+        last = { label: `They played ${moveNo(before, theirs.san)}.`, make: () => captionOf(before, u, false) };
       } catch (err) { if (live(my)) noEngine(() => { while (game.history().length > past.at(-1).len) game.undo(); past.pop(); advance(row); }); return; }
       await wait(350);
       if (!live(my)) return;

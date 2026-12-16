@@ -120,7 +120,7 @@ export function bestMoveFlow(o) {
     let res = null;
     try {
       const e = await engine();
-      if (mv) res = await withTimeout(checkMove(e, fen, uciOf(mv)), 20000, 'Checking');
+      if (mv) res = await withTimeout(checkMove(e, fen, uciOf(mv)), 60000, 'Checking');
       else { const r = await withTimeout(e.go({ fen, depth: 16, movetime: 1600, multipv: 1 }), 20000, 'Checking'); if (r.lines[0]) res = { best: r.lines[0].pv[0], bestPv: r.lines[0].pv, ok: false }; }
     } catch (e) { res = null; }
     if (!live()) return;
@@ -149,7 +149,7 @@ export function bestMoveFlow(o) {
     show(h('div.card', head('Best move', 'Comparing your candidates…'), spinner('Looking deeper at each one…')));
     bar(...extra());
     let rows = null;
-    try { const e = await engine(); rows = await withTimeout(compareCandidates(e, pos.fen, cands.map((c) => c.uci)), 30000, 'Comparing'); } catch (e) { rows = null; }
+    try { const e = await engine(); rows = await withTimeout(compareCandidates(e, pos.fen, cands.map((c) => c.uci)), 90000, 'Comparing'); } catch (e) { rows = null; }
     if (!live()) return;
     if (!rows) {
       show(h('div.card', head('Best move', 'The engine is not available'), h('p.small', pos.best ? `The stored answer is ${sanFor(pos.fen, pos.best)}.` : 'Try the next position.')));

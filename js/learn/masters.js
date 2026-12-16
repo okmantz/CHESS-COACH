@@ -5,7 +5,7 @@ import * as store from '../store.js';
 import { h, icon, pageHead } from '../ui.js';
 import { Board } from '../board.js';
 import { MASTERS, masterById } from '../data/masters.js';
-import { MASTER_GAMES } from '../data/mastergames.js';
+import { gamesOf } from '../data/mastergames.js';
 import { courseById } from '../data/openings.js';
 import { checkMove, styleScore } from '../masterrules.js';
 import { countAttack } from '../attackcount.js';
@@ -54,7 +54,9 @@ const initials = (n) => n.split(' ').map((w) => w[0]).slice(0, 2).join('');
 /** @returns teardown */
 export function masterPage(root, ctx, id, back) {
   const m = masterById(id);
-  const game = MASTER_GAMES[id];
+  const games = gamesOf(id);
+  let game = games[0];
+  const scoreKey = (i) => (i ? `guess${i}` : 'guess');
   let teardown = () => {};
 
   function overview() {
@@ -66,9 +68,9 @@ export function masterPage(root, ctx, id, back) {
       h('button.back', { onclick: back }, icon('left', 16), 'Grandmasters'),
       h('div.eyebrow', m.title), h('h1', `Play like ${m.name}`), h('p', m.style),
       h('div.grid.g2.mb',
-        game ? h('button.card.click', { onclick: () => guess() }, h('b', '1. Guess the move'), h('div.small.muted', `${game.white} – ${game.black}, ${game.site} ${game.year}. Find ${m.name.split(' ').pop()}'s moves.`), r.guess ? h('span.tag.good.mt-s', `Best ${r.guess}%`) : null) : null,
-        h('button.card.click', { onclick: () => playLike('w') }, h('b', `${game ? '2' : '1'}. Play like ${m.name.split(' ').pop()} (White)`), h('div.small.muted', 'Your own game. Every move is checked against the rules below.'), r.style ? h('span.tag.good.mt-s', `Best style score ${r.style}%`) : null),
-        h('button.card.click', { onclick: () => playLike('b') }, h('b', `${game ? '3' : '2'}. Play like ${m.name.split(' ').pop()} (Black)`), h('div.small.muted', 'The same rules from the other side of the board.'))),
+        games.map((g, i) => h('button.card.click', { onclick: () => { game = g; guess(); } }, h('b', games.length > 1 ? `Guess the move: ${g.title || `${g.white} – ${g.black}`}` : '1. Guess the move'), h('div.small.muted', `${g.white} – ${g.black}, ${g.site} ${g.year}. Find ${m.name.split(' ').pop()}'s moves.`), r[scoreKey(i)] ? h('span.tag.good.mt-s', `Best ${r[scoreKey(i)]}%`) : null)),
+        h('button.card.click', { onclick: () => playLike('w') }, h('b', `${games.length === 1 ? '2. ' : ''}Play like ${m.name.split(' ').pop()} (White)`), h('div.small.muted', 'Your own game. Every move is checked against the rules below.'), r.style ? h('span.tag.good.mt-s', `Best style score ${r.style}%`) : null),
+        h('button.card.click', { onclick: () => playLike('b') }, h('b', `${games.length === 1 ? '3. ' : ''}Play like ${m.name.split(' ').pop()} (Black)`), h('div.small.muted', 'The same rules from the other side of the board.'))),
       h('h3', 'The rules'),
       h('ol.master-rules', m.rules.map((x) => h('li', h('b', x.label), h('div.small.muted', x.how)))),
       h('p.xs.faint', 'These are teaching rules distilled from the player’s style, not quotations.'),
@@ -251,7 +253,8 @@ export function masterPage(root, ctx, id, back) {
 
     function done() {
       const pct = total ? Math.round((100 * points) / total) : 0;
-      save(id, { guess: Math.max(record(id).guess, pct) });
+      const key = scoreKey(Math.max(0, games.indexOf(game)));
+      save(id, { [key]: Math.max(record(id)[key] || 0, pct) });
       keep(true);
       board.setInteractive(false); sfx('win');
       prompt.replaceChildren(h('div.task-ask', icon('award', 18), h('span', `Game finished (${game.result}). You found ${pct}% of the moves.`)),
