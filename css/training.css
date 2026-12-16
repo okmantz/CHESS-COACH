@@ -97,3 +97,8 @@
 .dl-picks { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .dl-why { margin: 6px 0; padding-left: 18px; }
 .dl-why li { margin-bottom: 3px; }
+
+/* coach panel: their best reply and the captures on the board */
+.cp-reply { font-size: .9rem; line-height: 1.45; }
+.cp-reply:empty { display: none; }
+.coach-panel .askcoach-chips:empty { display: none; }
