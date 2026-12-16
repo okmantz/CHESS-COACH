@@ -21,3 +21,16 @@ Changed: js/pages/train.js, js/pages/home.js, js/learn/calcflow.js, js/learn/cal
 
 ## Cleanup you have to do by hand
 A file called `.git-index` (a stray copy of a git index) is committed at the repo root. Delete it on GitHub; a zip cannot remove files.
+
+## Accuracy, coach, adaptive puzzles and more grandmaster games
+
+- **Move verdicts** (position trainer, calculation drills, Ask the coach): every move is now played out and searched on
+  its own, to the same depth, and close calls are searched again deeper (`js/deepjudge.js`). "Just as good" now needs a
+  gap of 0.3 pawns or less. The verdict shows the pawn gap and their best reply.
+- **Opening → Middlegame:** you find their best reply before the line is shown; new buttons to ask about any move with
+  it already on the board, with one-tap "captures" questions.
+- **Smoother moves:** a dragged piece is no longer replayed from its old square; explanations are written after the
+  piece has landed; piece pictures are preloaded.
+- **Puzzles:** the difficulty moves up and down with your answers and uses the stronger puzzle pack. The flat
+  630/730/770 ratings are replaced by estimates. A missed puzzle is no longer counted twice.
+- **Grandmasters:** six more games (Fischer, Morphy, Anderssen, Lasker, Capablanca, Kasparov).
