@@ -8,7 +8,7 @@ import { THEORY } from '../js/data/openingorder.js';
 import { studyPlan } from '../js/openingorder.js';
 import { checksIn, capturesIn, threatsIn, leastActive, grade, moveUses } from '../js/ccta.js';
 import { MASTERS } from '../js/data/masters.js';
-import { MASTER_GAMES } from '../js/data/mastergames.js';
+import { MASTER_GAMES, EXTRA_GAMES, gamesOf } from '../js/data/mastergames.js';
 import { CHECKS, checkMove, styleScore } from '../js/masterrules.js';
 import { temptingMoves, narrateLine, payoff, alternativesTo, bestLine, defencesTo } from '../js/explain.js';
 import { nodeEngine } from '../scripts/node-engine.mjs';
@@ -71,6 +71,18 @@ test('grandmasters: unique profiles, real rules, real courses, legal games', () 
       if (k % 5) continue;
       const res = checkMove(before, mv.from + mv.to + (mv.promotion || ''), m.rules.map((r) => r.check));
       assert.equal(res.length, m.rules.length);
+    }
+  }
+});
+
+test('every extra grandmaster game replays legally and ends as recorded', () => {
+  for (const [id, list] of Object.entries(EXTRA_GAMES)) {
+    assert.ok(MASTERS.some((m) => m.id === id), id);
+    assert.equal(gamesOf(id).length, list.length + (MASTER_GAMES[id] ? 1 : 0));
+    for (const g of list) {
+      const c = play(g.moves.split(' '));
+      assert.deepEqual(c.history(), g.moves.split(' '), `${g.white} - ${g.black}`);
+      if (c.isCheckmate()) assert.equal(g.result, c.turn() === 'w' ? '0-1' : '1-0');
     }
   }
 });
