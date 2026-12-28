@@ -225,5 +225,13 @@ export const MASTERS = [
       ['develop', 'Know the setup', 'Learn your first ten moves and why each one is there.'],
       ['initiative', 'Concrete pressure', 'Calculate the forcing line to the end.'],
       ['openFile', 'Rooks in', 'Use open files as soon as they appear.']]),
+  m('naroditsky', 'Daniel Naroditsky', 'American grandmaster, author and teacher, 1995–2025', GREAT, 'Explain it, then play it fast',
+    'A grandmaster, author, commentator and one of the best-loved chess teachers online, and a ferocious blitz player. His lessons rewarded a clear habit: know what the opponent wants, improve with a purpose, and take the initiative when it appears.',
+    'e4 Nf3', 'e5 c5', 'Nf6 g6', ['sicilian', 'ruy-lopez', 'kings-indian'], [
+      ['prophylaxis', 'Ask what they want', 'Before your own idea, say their last move\u2019s threat out loud.'],
+      ['develop', 'Develop with a purpose', 'Every piece gets a job, not just a square.'],
+      ['initiative', 'Take the initiative when it is offered', 'Look at checks, captures and threats before quiet moves.'],
+      ['worstPiece', 'Fix the worst piece', 'No clear tactic? Find the piece doing nothing and give it work.'],
+      ['activeKing', 'Play the endgame properly', 'Queens off? Bring the king in and keep asking questions.']]),
 ];
 export const masterById = (id) => MASTERS.find((x) => x.id === id);

@@ -273,6 +273,8 @@ export function eyeTrainer(root, ctx, back) {
     const show = (mv) => board.setPosition(chess.fen(), { lastMove: mv ? { from: mv.from, to: mv.to } : null, animate: false, check: checkSquare(chess) });
     const clearExplain = () => { if (explain) { explain.cancel(); explain = null; } extra.replaceChildren(); };
     const live = (t) => () => alive && token === t;
+    // premoves only in the quick game: the full scan asks you to look at the position before every move
+    if (!full) board.o.premove = { color: me, active: () => alive && !ended && !explain && chess.turn() !== me };
 
     function myMove() {
       board.setSquareMode(null);
@@ -282,6 +284,7 @@ export function eyeTrainer(root, ctx, back) {
       board.setInteractive(true);
       prompt.replaceChildren(h('div.task-ask', icon('target', 18), h('span', full ? 'Now make your move: does it check, capture, threaten or activate?' : 'Your move. Run C-C-T-A in your head first.')));
       actions.replaceChildren(h('button.btn.small', { onclick: () => restart() }, icon('repeat', 15), 'New game'));
+      board.playPremove();
     }
     function turn() {
       if (!alive || finished()) return;
@@ -324,7 +327,7 @@ export function eyeTrainer(root, ctx, back) {
         // stop here so the learner can look, take it back, or carry on
         prompt.replaceChildren(h('div.task-ask', icon('info', 18), h('span', `There was a stronger move: ${bestSan}.`)));
         actions.replaceChildren(
-          h('button.btn.primary', { onclick: () => { clearExplain(); chess.undo(); moves--; show(null); board.setArrows([{ from: j.best.slice(0, 2), to: j.best.slice(2, 4), color: BLUE, opacity: 0.85 }]); myMove(); explain = explainPanel({ ctx, board, fen: before, known: [j.best] }); extra.replaceChildren(h('div.card', explain.el)); } }, icon('undo', 15), 'Take back and show why'),
+          h('button.btn.primary', { onclick: () => { board.clearPremoves(); clearExplain(); chess.undo(); moves--; show(null); board.setArrows([{ from: j.best.slice(0, 2), to: j.best.slice(2, 4), color: BLUE, opacity: 0.85 }]); myMove(); explain = explainPanel({ ctx, board, fen: before, known: [j.best] }); extra.replaceChildren(h('div.card', explain.el)); } }, icon('undo', 15), 'Take back and show why'),
           h('button.btn', { onclick: () => { clearExplain(); reply(); } }, 'Play on'));
         return true;
       }
@@ -351,7 +354,7 @@ export function eyeTrainer(root, ctx, back) {
     function finished() {
       const r = gameOverReason(chess);
       if (!r) return false;
-      token++; board.setInteractive(false); markDaily('eye');
+      token++; board.clearPremoves(); board.setInteractive(false); markDaily('eye');
       if (!ended) { ended = true; glog.finish(chess.history(), resultOf(chess, me)); }
       prompt.replaceChildren(h('div.task-ask', icon('award', 18), h('span', chess.isCheckmate() ? (chess.turn() === me ? 'Checkmated. Next game: check their checks first.' : 'Checkmate — you win!') : `Draw by ${r}.`)));
       actions.replaceChildren(h('button.btn.primary', { onclick: () => restart() }, 'New game'), h('button.btn', { onclick: () => menu() }, 'Done'));

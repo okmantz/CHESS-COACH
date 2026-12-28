@@ -525,3 +525,12 @@ html[data-frame="accent"] .board { box-shadow: 0 0 0 4px var(--accent), 0 0 28px
   .review-layout .board-col { margin: 0; padding: 4px 0; border-bottom: 0; background: transparent; backdrop-filter: none; top: 4px; }
   .review-layout .board-row { width: 100%; }
 }
+
+/* premoves: queued while the opponent is to move */
+.sq.premove::before { content: ""; position: absolute; inset: 0; background: rgba(224, 74, 92, .5); }
+.sq.premove-to::before { background: rgba(224, 74, 92, .7); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .35); }
+.dot.pre::after { background: rgba(190, 40, 66, .55) !important; }
+.dot.pre.cap::after { background: transparent !important; border-color: rgba(190, 40, 66, .6) !important; }
+.premove-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgba(224, 74, 92, .55); background: rgba(224, 74, 92, .16); color: var(--text); border-radius: 99px; padding: 0 10px; margin-left: 8px; font: inherit; font-size: .8rem; font-weight: 700; line-height: 18px; cursor: pointer; }
+.status-wrap { position: relative; }
+.status-wrap > .premove-chip { position: absolute; right: 0; top: 0; margin: 0; }

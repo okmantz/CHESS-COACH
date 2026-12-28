@@ -58,10 +58,16 @@ export const MASTER_GAMES = {
     moves: 'e4 Nf6 e5 Nd5 d4 d6 c4 Nb6 f4 dxe5 fxe5 c5 d5 e6 Nc3 exd5 cxd5 c4 Nf3 Bg4 Qd4 Bxf3 gxf3 Bb4 Bxc4 O-O Rg1 g6 Bg5 Qc7 Bb3 Bc5 Qf4 Bxg1 d6 Qc8 Ke2 Bc5 Ne4 N8d7 Rc1 Qc6 Rxc5 Nxc5 Nf6+ Kh8 Qh4 Qb5+ Ke3 h5 Nxh5 Qxb3+ axb3 Nd5+ Kd4 Ne6+ Kxd5 Nxg5 Nf6+ Kg7 Qxg5 Rfd8 e6 fxe6+ Kxe6 Rf8 d7 a5 Ng4 Ra6+ Ke5 Rf5+ Qxf5 gxf5 d8=Q fxg4 Qd7+ Kh6 Qxb7 Rg6 f4' },
   korchnoi: { white: "Korchnoi", black: "Karpov", year: 1978, site: "Baguio City", result: "1-0", side: 'w',
     moves: 'g3 c5 Bg2 Nc6 e4 g6 d3 Bg7 f4 d6 Nf3 Nf6 O-O O-O c3 Rb8 Qe2 Ne8 Be3 Nc7 d4 cxd4 cxd4 Bg4 Rd1 d5 e5 Qd7 Nc3 Rfc8 Qf1 b5 h3 Bxf3 Bxf3 b4 Bg4 e6 Na4 Na5 Nc5 Qe8 Be2 Nb7 Nxb7 Rxb7 Rdc1 Qd7 Rc2 b3 axb3 Rxb3 Qc1 Rb7 Ba6 Rcb8 Bxb7 Rxb7 Ra3 h6 Rac3 Nb5 Rc8+ Kh7 R2c6 f6 Kg2 Qf7 Qc2 a5 g4 fxe5 fxe5 a4 Ra8 Na7 Ra6 Qe7 Rxa4 Rc7 Qb3 Nc6 Ra1 Nb4 Rc1 Rc4 Rb8 Rxc1 Bxc1 Qc7 Rxb4 Qxc1 Qd3 h5 Rb6 Bh6 gxh5 Qg5+ Qg3 Qd2+' },
+  naroditsky: { white: "Naroditsky", black: "Nakamura", year: 2020, site: "Chess.com blitz", result: "1-0", side: 'w',
+    moves: 'e4 d5 exd5 Nf6 Bb5+ Nbd7 c4 a6 Ba4 b5 cxb5 Nb6 bxa6+ Nxa4 Qxa4+ Nd7 a7 e6 dxe6 fxe6 d4 Bd6 Nf3 O-O Bg5 Qe8 Nbd2 Bb7 Bh4 Qf7 Bg3 Nb6 Qc2 Ba6 Ng5 Qh5 Ndf3 Bb4+ Kd1 h6 Qh7#' },
 };
 
 /** More games to guess through, per master, after the one above. Every move is replayed by tests/training.test.mjs. */
 export const EXTRA_GAMES = {
+  naroditsky: [
+    {"white":"Caruana","black":"Naroditsky","year":2021,"site":"Saint Louis","result":"0-1","side":"b","title":"Beating Caruana at the US Championship","moves":"e4 e5 Nf3 Nc6 Bb5 a6 Ba4 d6 O-O Bd7 c3 Nf6 Re1 g6 d4 Bg7 Nbd2 exd4 cxd4 O-O h3 Nb4 Bxd7 Qxd7 Qb3 a5 a3 Nc6 Nf1 a4 Qd3 Na5 Bg5 Nb3 Rad1 h6 Bxf6 Bxf6 N1d2 Na5 Nb1 b5 Qc2 Bg7 Nc3 c6 e5 Rfe8 Ne4 Nc4 exd6 Nxd6 Ne5 Qf5 g4 Qe6 Nc3 Rac8 Re2 Qb3 Qxb3 axb3 Kg2 c5 dxc5 Nc4 Nxc4 Rxe2 Nxe2 bxc4 Rc1 Bxb2 Rxc4 Bxa3 c6 b2 Nc3 Bf8 Nb1 Bg7 Kf3 Kf8 h4 Ke7 h5 Kd6 hxg6 fxg6 Rb4 Rxc6 Rb7 Be5 Nd2 Rc2 Ke3 Kc6 Rb3 Rc3+ Rxc3+ Bxc3 Nb1 Bb4 f4 Kd5 Kd3 h5 f5 hxg4 fxg6 Ke6 Ke4 g3 Kf3 Bd6"},
+    {"white":"Naroditsky","black":"Andreikin","year":2024,"site":"Chess.com blitz","result":"1-0","side":"w","title":"Titled Tuesday against Andreikin","moves":"e4 c5 Nf3 Nc6 Bb5 Nf6 Nc3 g6 O-O Bg7 Bxc6 dxc6 d3 Bg4 h3 Bxf3 Qxf3 Nd7 Be3 O-O Qe2 e5 a4 b6 a5 Re8 Qd2 b5 a6 Qe7 Ne2 Nf8 Nc1 Ne6 Nb3 Qd6 Qc3 Bf8 Na5 Rac8 Nb7 Qe7 Qxe5 Bg7 Qg3 Bxb2 Rab1 Nd4 Bxd4 Bxd4 Nd6 b4 Nxc8 Rxc8 Kh1 Qd8 f4 Qa5 f5 Qxa6 fxg6 hxg6 e5 Qa2 Rbe1 Re8 Rf6 Rxe5 Rxe5 Qa1+ Re1 Bxf6 Rxa1 Bxa1 Qb8+"},
+  ],
   fischer: [
     {"white":"Donald Byrne","black":"Fischer","year":1956,"site":"New York","result":"0-1","side":"b","title":"The Game of the Century","moves":"Nf3 Nf6 c4 g6 Nc3 Bg7 d4 O-O Bf4 d5 Qb3 dxc4 Qxc4 c6 e4 Nbd7 Rd1 Nb6 Qc5 Bg4 Bg5 Na4 Qa3 Nxc3 bxc3 Nxe4 Bxe7 Qb6 Bc4 Nxc3 Bc5 Rfe8+ Kf1 Be6 Bxb6 Bxc4+ Kg1 Ne2+ Kf1 Nxd4+ Kg1 Ne2+ Kf1 Nc3+ Kg1 axb6 Qb4 Ra4 Qxb6 Nxd1 h3 Rxa2 Kh2 Nxf2 Re1 Rxe1 Qd8+ Bf8 Nxe1 Bd5 Nf3 Ne4 Qb8 b5 h4 h5 Ne5 Kg7 Kg1 Bc5+ Kf1 Ng3+ Ke1 Bb4+ Kd1 Bb3+ Kc1 Ne2+ Kb1 Nc3+ Kc1 Rc2#"},
   ],

@@ -2,7 +2,7 @@ import { debriefPanel } from '../debrief.js';
 import { Chess } from '../../vendor/chess.js';
 import * as store from '../store.js';
 import { h, icon, toast, modal, confirmDialog, avatar, fmtTime, pageHead } from '../ui.js';
-import { Board } from '../board.js';
+import { Board, premoveChip } from '../board.js';
 import { LEVELS, levelByN, botMove, botWantsToResign, botAcceptsDraw } from '../bot.js';
 import { updateRating, rankOf, PROVISIONAL_GAMES, explainChange } from '../rating.js';
 import { legalTargetsFor, checkSquare, gameOverReason, uciOf, engineSafe } from '../chessutil.js';
@@ -143,6 +143,8 @@ function gameView(view, ctx, cfg, resume, back, rematch) {
     canSelect: (sq) => !over && !thinking && view_ply === null && chess.turn() === me && chess.get(sq) && chess.get(sq).color === me,
     legalTargets: (sq) => legalTargetsFor(chess, sq),
     onMove: (m) => humanMove(m),
+    premove: { color: me, active: () => !over && view_ply === null && chess.turn() === bot },
+    onPremoveChange: () => refreshBars(view_ply == null ? chess.fen() : fenAt(view_ply)),
   });
   const boardBox = h('div.board-box', board.el);
   const stage = opponentStage(L, { color: bot, chat: settings.botChat !== false });
@@ -200,6 +202,7 @@ function gameView(view, ctx, cfg, resume, back, rematch) {
   }
   function goPly(n) {
     const len = chess.history().length;
+    board.clearPremoves();
     if (n == null || n >= len) view_ply = null; else view_ply = Math.max(0, n);
     const fen = fenAt(view_ply);
     board.setPosition(fen, { lastMove: lastMoveAt(view_ply), animate: false, check: view_ply == null ? checkSquare(chess) : null });
@@ -218,6 +221,7 @@ function gameView(view, ctx, cfg, resume, back, rematch) {
     bWhy.disabled = over || !lastBot || thinking;
     bDraw.disabled = over || chess.history().length < 2;
     status.textContent = over ? '' : thinking ? `${L.who} is thinking…` : chess.turn() === me ? (chess.inCheck() ? 'Check! Your move.' : 'Your move') : '';
+    if (!over && board.premoves.length) status.append(premoveChip(board));
   }
 
   function afterMove(mv, bySelf) {
@@ -275,13 +279,13 @@ function gameView(view, ctx, cfg, resume, back, rematch) {
         swingOk ? react(L.n, { mover: 'user', botEval, prevEval: prevBotEval, mv: chess.history({ verbose: true }).slice(-2)[0] }) : null,
         react(L.n, { mover: 'bot', mv, check: chess.inCheck(), botEval, slip: (res.slipCp || 0) >= 120 }));
       prevBotEval = botEval == null ? null : botEval - (res.slipCp || 0);
-      if (!checkEnd()) { if (r) stage.say(r.text, { mood: r.mood }); board.setInteractive(true); }
+      if (!checkEnd()) { if (r) stage.say(r.text, { mood: r.mood }); board.setInteractive(true); board.playPremove(); }
     } catch (e) {
       console.warn('bot error', e);
       thinking = false;
       if (my === token && alive && !over) {
         // fall back to a random legal move so the game never stalls
-        const ms = chess.moves({ verbose: true }); if (ms.length) { const m = ms[Math.floor(Math.random() * ms.length)]; const mv = chess.move(m); afterMove(mv, false); if (!checkEnd()) board.setInteractive(true); }
+        const ms = chess.moves({ verbose: true }); if (ms.length) { const m = ms[Math.floor(Math.random() * ms.length)]; const mv = chess.move(m); afterMove(mv, false); if (!checkEnd()) { board.setInteractive(true); board.playPremove(); } }
       }
     }
     thinking = false; refreshBars();
@@ -337,6 +341,7 @@ function gameView(view, ctx, cfg, resume, back, rematch) {
     const hist = chess.history();
     if (!hist.length) return;
     token++; thinking = false; lastBot = null;
+    board.clearPremoves();
     // undo to the human's previous turn
     chess.undo();
     if (chess.turn() !== me && hist.length > 1) chess.undo();
@@ -370,7 +375,7 @@ function gameView(view, ctx, cfg, resume, back, rematch) {
   function finish(outcome, reason) {
     if (over) return;
     over = true; token++; thinking = false; clearInterval(timer);
-    board.setInteractive(false); refreshBars();
+    board.clearPremoves(); board.setInteractive(false); refreshBars();
     const score = outcome === 'win' ? 1 : outcome === 'draw' ? 0.5 : 0;
     const result = outcome === 'draw' ? '1/2-1/2' : (outcome === 'win') === (me === 'w') ? '1-0' : '0-1';
     const rated = st.rated && !st.helped && chess.history().length >= 4;

@@ -24,7 +24,7 @@ import { withTimeout, fallbackMove } from '../safeengine.js';
  */
 export function continuePlay({ ctx, board, fen, side, host, onExit = null, intro }) {
   const chess = new Chess(fen);
-  const prev = { onMove: board.o.onMove, canSelect: board.o.canSelect, legalTargets: board.o.legalTargets, interactive: board.o.interactive };
+  const prev = { onMove: board.o.onMove, canSelect: board.o.canSelect, legalTargets: board.o.legalTargets, interactive: board.o.interactive, premove: board.o.premove };
   let alive = true, locked = true, token = 0, explain = null, strong = true;
   const history = [];                       // FENs before each learner move, for take-back
   // the game is kept in My games. `sans` is our own list because chess.load() (used by take-back) forgets the move history
@@ -48,6 +48,8 @@ export function continuePlay({ ctx, board, fen, side, host, onExit = null, intro
   board.o.canSelect = (sq) => !locked && chess.turn() === side && !!chess.get(sq) && chess.get(sq).color === side;
   board.o.legalTargets = (sq) => legalTargetsFor(chess, sq);
   board.o.onMove = (m) => userMove(m);
+  board.clearPremoves();
+  board.o.premove = { color: side, active: () => alive && !ended && !explain && chess.turn() !== side && !chess.isGameOver() };
 
   const show = (mv) => board.setPosition(chess.fen(), { lastMove: mv ? { from: mv.from, to: mv.to } : null, animate: false, check: checkSquare(chess) });
   const clearExplain = () => { if (explain) { explain.cancel(); explain = null; } explainHost.replaceChildren(); };
@@ -69,6 +71,7 @@ export function continuePlay({ ctx, board, fen, side, host, onExit = null, intro
       locked = false; board.setInteractive(true);
       const th = threatsAgainst(chess.fen(), side, { limit: 1 });
       stat.textContent = th.length ? `Your move. Careful: ${th[0].text}` : 'Your move.';
+      board.playPremove();
       return;
     }
     locked = true; board.setInteractive(false); stat.textContent = 'They are thinking…';
@@ -126,7 +129,7 @@ export function continuePlay({ ctx, board, fen, side, host, onExit = null, intro
   }
   function takeback() {
     if (!history.length) return;
-    token++; clearExplain();
+    token++; board.clearPremoves(); clearExplain();
     chess.load(history.pop()); sans.length = lens.pop();
     board.clearOverlays(); show(null);
     locked = false; board.setInteractive(true); stat.textContent = 'Taken back — try another idea.';
@@ -151,6 +154,7 @@ export function continuePlay({ ctx, board, fen, side, host, onExit = null, intro
   function stop() {
     if (!alive) return;
     if (!ended) glog.leave(sans);
+    board.clearPremoves();
     alive = false; token++; clearExplain(); panel.remove();
     Object.assign(board.o, prev);
     board.setInteractive(false);

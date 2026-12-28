@@ -1,5 +1,6 @@
 // Interactive chessboard: tap-to-move + drag-and-drop, highlights, arrows, badges, animations, promotion picker.
 import { h } from './ui.js';
+import { premoveTargets, applyPremoves } from './premove.js';
 
 const FILES = 'abcdefgh';
 
@@ -20,6 +21,8 @@ export class Board {
    *   legalTargets(sq) -> [{to, capture, promotion}]
    *   onMove({from,to,promotion}) -> bool|Promise<bool>   return false to reject
    *   coords: bool, legalDots: bool, autoQueen: bool, animate: bool
+   *   premove: { color: 'w'|'b', active() -> bool }   let the player line up moves while the opponent is to move
+   *   onPremoveChange(count)
    */
   constructor(mount, opts = {}) {
     this.o = { orientation: 'w', interactive: true, coords: true, legalDots: true, autoQueen: false, animate: true, ...opts };
@@ -34,6 +37,9 @@ export class Board {
     this.hints = {};
     this.flash = {};
     this._drag = null;
+    this.premoves = [];        // queued moves, oldest first
+    this.pieceMap = {};        // the real position
+    this.viewMap = {};         // what is drawn (real position + queued premoves)
 
     this.el = h('div.board');
     this.sqLayer = h('div.sq-layer');
@@ -126,10 +132,30 @@ export class Board {
       }
     });
     this.pieceMap = map;
+    // a piece picked for a premove stays picked when the opponent's move lands, so the second tap still works
+    const keep = this.o.premove && this.selected && map[this.selected] && map[this.selected][0] === this.o.premove.color ? this.selected : null;
+    this.lastMove = opts.lastMove || null;
+    this.checkSq = opts.check || null;
+    this.selected = null;
+    this.hints = {};
+    this.dotLayer.replaceChildren();
+    this._render((this.o.animate && opts.animate) ? opts.animate : []);
+    this._dropped = null;
+    if (keep && this.viewMap[keep]) { this.selected = keep; this._showDots(keep); }
+    // a drag in progress carries on with the freshly drawn piece
+    if (this._drag) {
+      if (this.pieces[this._drag.from]) { this._drag.el = this.pieces[this._drag.from]; if (this._drag.moved) this._drag.el.classList.add('dragging'); }
+      else this._cancelDrag();
+    }
+    this._refresh();
+  }
+
+  /** Draw the real position plus any queued premoves, reusing pieces that stay put. */
+  _render(anims = []) {
+    const map = this.premoves.length ? applyPremoves(this.pieceMap, this.premoves) : this.pieceMap;
+    this.viewMap = map;
     const prev = this.pieces;
     const next = {};
-    const anims = (this.o.animate && opts.animate) ? opts.animate : [];
-    // reuse pieces that stay put; create / remove others
     for (const sq of Object.keys(map)) {
       if (prev[sq] && prev[sq].dataset.p === map[sq]) { next[sq] = prev[sq]; delete prev[sq]; }
     }
@@ -145,12 +171,48 @@ export class Board {
       if (a) this._slide(el, a.from, a.to);
     }
     this.pieces = next;
-    this._dropped = null;
-    this.lastMove = opts.lastMove || null;
-    this.checkSq = opts.check || null;
-    this.selected = null;
-    this.hints = {};
-    this._refresh();
+  }
+
+  /* ------------------------------------------------ premoves */
+  _premoving() { const p = this.o.premove; return !!(p && p.active()); }
+  _notifyPremoves() { if (this.o.onPremoveChange) this.o.onPremoveChange(this.premoves.length); }
+  _deselect() { this.selected = null; this.dotLayer.replaceChildren(); this._refresh(); }
+
+  _queuePremove(from, to) {
+    const piece = this.viewMap[from];
+    if (!piece) return;
+    const promotion = piece[1] === 'p' && (to[1] === '8' || to[1] === '1') ? 'q' : undefined;   // premoved pawns become queens
+    this.premoves.push({ from, to, promotion });
+    this.selected = null; this.dotLayer.replaceChildren();
+    this._render(); this._refresh(); this._notifyPremoves();
+  }
+
+  clearPremoves() {
+    clearTimeout(this._premoveT);
+    if (!this.premoves.length && !this._premoving()) return;
+    const had = this.premoves.length;
+    this.premoves = [];
+    this._cancelDrag();
+    this.selected = null; this.dotLayer.replaceChildren();
+    this._render(); this._refresh();
+    if (had) this._notifyPremoves();
+  }
+
+  /** Call when it becomes the player's turn: plays the oldest premove if it is still legal, otherwise drops them all. */
+  playPremove(delay = 120) {
+    clearTimeout(this._premoveT);
+    if (!this.premoves.length) return;
+    this._premoveT = setTimeout(async () => {
+      if (!this.premoves.length || !this.el.isConnected || this._premoving()) return;
+      const m = this.premoves[0];
+      const ok = this.o.canSelect && this.o.canSelect(m.from);
+      const t = ok && this.o.legalTargets && this.o.legalTargets(m.from).find((x) => x.to === m.to);
+      if (!t) { this.clearPremoves(); return; }
+      this.premoves.shift();
+      this._notifyPremoves();
+      const accepted = this.o.onMove ? await this.o.onMove({ from: m.from, to: m.to, promotion: t.promotion ? (m.promotion || 'q') : undefined }) : false;
+      if (accepted === false) this.clearPremoves();
+    }, delay);
   }
 
   _slide(el, from, to) {
@@ -183,6 +245,7 @@ export class Board {
       if (this.hints[sq]) el.classList.add('hint');
       if (this.flash[sq]) el.classList.add('flash');
     }
+    for (const m of this.premoves) { this.sqEls[m.from].classList.add('premove'); this.sqEls[m.to].classList.add('premove', 'premove-to'); }
     this.badgeLayer.replaceChildren();
     for (const [sq, b] of Object.entries(this.badges)) {
       const el = h('div.badge', { style: { background: b.color } }, b.text);
@@ -254,7 +317,16 @@ export class Board {
 
   _showDots(sq) {
     this.dotLayer.replaceChildren();
-    if (!sq || !this.o.legalDots || !this.o.legalTargets) return;
+    if (!sq || !this.o.legalDots) return;
+    if (this._premoving()) {
+      for (const to of premoveTargets(this.viewMap, sq)) {
+        const d = h('div.dot.pre', { class: this.viewMap[to] ? 'cap' : '' });
+        this._place(d, to);
+        this.dotLayer.append(d);
+      }
+      return;
+    }
+    if (!this.o.legalTargets) return;
     for (const t of this.o.legalTargets(sq)) {
       if (t.hidden) continue;
       const d = h('div.dot', { class: t.capture ? 'cap' : '' });
@@ -264,7 +336,7 @@ export class Board {
   }
 
   /* ------------------------------------------------ interaction */
-  setInteractive(v) { this.o.interactive = v; if (!v) { this.selected = null; this.dotLayer.replaceChildren(); this._refresh(); } }
+  setInteractive(v) { this.o.interactive = v; if (!v && !this._premoving()) { this.selected = null; this.dotLayer.replaceChildren(); this._refresh(); } }
 
   _bind() {
     const el = this.el;
@@ -272,16 +344,20 @@ export class Board {
     window.addEventListener('pointermove', (e) => this._move(e));
     window.addEventListener('pointerup', (e) => this._up(e));
     window.addEventListener('pointercancel', () => this._cancelDrag());
-    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('contextmenu', (e) => { e.preventDefault(); this.clearPremoves(); });
+    this._onEsc = (e) => { if (e.key === 'Escape' && this.premoves.length) this.clearPremoves(); };
+    window.addEventListener('keydown', this._onEsc);
   }
 
   _down(e) {
     if (e.button > 0) return;
     if (this.squareMode) { const q = this._sqFromEvent(e); if (q) { e.preventDefault(); this.squareMode(q); } return; }
-    if (!this.o.interactive) return;
     if (this.promoEl) return;
     const sq = this._sqFromEvent(e);
     if (!sq) return;
+    if (this._premoving()) { this._downPremove(e, sq); return; }
+    if (!this.o.interactive) return;
+    if (this.premoves.length) this.clearPremoves();   // the player is moving by hand: forget anything still queued
     const piece = this.pieceMap && this.pieceMap[sq];
     // second tap on a target square completes a move
     if (this.selected && this.selected !== sq) {
@@ -300,6 +376,25 @@ export class Board {
     }
   }
 
+  _downPremove(e, sq) {
+    if (this.selected && this.selected !== sq && premoveTargets(this.viewMap, this.selected).includes(sq)) {
+      e.preventDefault(); this._queuePremove(this.selected, sq); return;
+    }
+    const piece = this.viewMap[sq];
+    if (piece && piece[0] === this.o.premove.color) {
+      const wasSelected = this.selected === sq;
+      this.selected = sq;
+      this._showDots(sq);
+      this._refresh();
+      this._drag = { from: sq, startX: e.clientX, startY: e.clientY, moved: false, wasSelected, el: this.pieces[sq], pid: e.pointerId, pre: true };
+      e.preventDefault();
+    } else if (this.premoves.length) {
+      this.clearPremoves();   // tapping empty space cancels
+    } else {
+      this._deselect();
+    }
+  }
+
   _move(e) {
     const d = this._drag;
     if (!d) return;
@@ -307,7 +402,7 @@ export class Board {
     if (!d.moved && dist > 6) {
       d.moved = true;
       d.el.classList.add('dragging');
-      this.ghost.className = 'piece ghost p-' + this.pieceMap[d.from];
+      this.ghost.className = 'piece ghost p-' + this.viewMap[d.from];
       this.ghost.style.display = 'block';
     }
     if (d.moved) {
@@ -330,6 +425,12 @@ export class Board {
     for (const s in this.sqEls) this.sqEls[s].classList.remove('over');
     if (d.moved) {
       const to = this._sqFromEvent(e);
+      // dragged while the opponent was to move (their reply may have landed mid-drag: then it is an ordinary move)
+      if (d.pre && this._premoving()) {
+        if (to && to !== d.from && premoveTargets(this.viewMap, d.from).includes(to)) this._queuePremove(d.from, to);
+        else this._deselect();
+        return;
+      }
       if (to && to !== d.from) {
         const t = this.o.legalTargets && this.o.legalTargets(d.from).find((x) => x.to === to);
         if (t) { this._dropped = d.from + to; this._attempt(d.from, to, t); return; }
@@ -373,7 +474,13 @@ export class Board {
     });
   }
 
-  destroy() { this.el.remove(); }
+  destroy() { clearTimeout(this._premoveT); this.premoves = []; window.removeEventListener('keydown', this._onEsc); this.el.remove(); }
+}
+
+/** A small "cancel premove" button for a game's status line. */
+export function premoveChip(board) {
+  const n = board.premoves.length;
+  return h('button.premove-chip', { type: 'button', onclick: () => board.clearPremoves() }, n > 1 ? `${n} premoves · cancel` : 'Premove set · cancel');
 }
 
 /** Vertical evaluation bar. update(whitePct 0..100, label) */

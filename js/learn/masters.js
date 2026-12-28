@@ -2,7 +2,8 @@
 // guess the moves of one of their real games, or play your own game with their rules checked on every move.
 import { Chess } from '../../vendor/chess.js';
 import * as store from '../store.js';
-import { h, icon, pageHead } from '../ui.js';
+import { h, icon, pageHead, toast } from '../ui.js';
+import { portrait, savePhoto, removePhoto, hasOwnPhoto, matchMaster, pickFiles } from '../portraits.js';
 import { Board } from '../board.js';
 import { MASTERS, masterById } from '../data/masters.js';
 import { gamesOf } from '../data/mastergames.js';
@@ -33,23 +34,35 @@ export function mastersHub(crumb, searchInput) {
     const hit = MASTERS.filter((m) => !words || `${m.name} ${m.tag} ${m.style} ${m.title}`.toLowerCase().includes(words));
     const card = (m) => {
       const r = record(m.id);
-      return h('a.card.click.lesson-row', { href: `#/learn/masters/${m.id}` }, h('div.row.nowrapr',
-        h('div.course-icon', initials(m.name)),
-        h('div.grow', h('b', `Play like ${m.name}`), h('div.xs.muted', m.tag), h('div.xs.faint', m.title)),
-        r.guess || r.games ? h('span.tag.good', r.guess ? `${r.guess}%` : 'Started') : icon('right', 15)));
+      return h('a.gm-card', { href: `#/learn/masters/${m.id}` },
+        portrait(m, 'gm-face'),
+        h('div.gm-info', h('b', m.name), h('span.gm-tag', m.tag), h('span.gm-title', m.title)),
+        r.guess || r.games ? h('span.gm-score', r.guess ? `${r.guess}%` : 'Started') : null);
     };
     list.replaceChildren(...['World champions', 'Other greats'].flatMap((g) => {
       const items = hit.filter((m) => m.group === g);
-      return items.length ? [h('h3', g), h('div.grid.g2.mb', items.map(card))] : [];
+      return items.length ? [h('h3.gm-group', g, h('span', String(items.length))), h('div.gm-grid', items.map(card))] : [];
     }));
     if (!hit.length) list.append(h('div.card.flat.center', h('b', 'No player found')));
   };
   draw();
-  return h('div', crumb('Grandmasters', `${MASTERS.length} players`),
+  // add many photos at once: each file is matched to a player by its name
+  const addPhotos = () => pickFiles({ multiple: true }, async (files) => {
+    let added = 0; const skipped = [];
+    for (const f of files) {
+      const m = matchMaster(f.name, MASTERS);
+      if (m && await savePhoto(m.id, f)) added++; else skipped.push(f.name);
+    }
+    draw();
+    toast(`${added} photo${added === 1 ? '' : 's'} added${skipped.length ? `. Not matched or not saved: ${skipped.join(', ')}` : ''}`, added ? 'good' : 'warn');
+  });
+  return h('div.gm-page', crumb('Grandmasters', `${MASTERS.length} players`),
     h('p.muted', 'Pick a player. Study their setup and rules, guess their moves in a real game, then play your own game their way.'),
-    h('div.mb', searchInput('Search a player or a style…', draw)), list);
+    h('div.mb', searchInput('Search a player or a style…', draw)),
+    h('div.gm-tools', h('button.btn.small', { onclick: addPhotos }, icon('upload', 15), 'Add player photos'),
+      h('span.xs.faint', 'Name each file after the player, for example “Tal.jpg”. Photos stay on this device.')),
+    list);
 }
-const initials = (n) => n.split(' ').map((w) => w[0]).slice(0, 2).join('');
 
 /** @returns teardown */
 export function masterPage(root, ctx, id, back) {
@@ -66,7 +79,7 @@ export function masterPage(root, ctx, id, back) {
     const setupRow = (label, moves) => h('div.row.between.setup-row', h('span.small.muted', label), h('b', moves.split(' ').join('  ')));
     root.replaceChildren(
       h('button.back', { onclick: back }, icon('left', 16), 'Grandmasters'),
-      h('div.eyebrow', m.title), h('h1', `Play like ${m.name}`), h('p', m.style),
+      h('div.gm-hero', photoBox(), h('div.grow', h('div.eyebrow', m.title), h('h1', `Play like ${m.name}`), h('p', m.style))),
       h('div.grid.g2.mb',
         games.map((g, i) => h('button.card.click', { onclick: () => { game = g; guess(); } }, h('b', games.length > 1 ? `Guess the move: ${g.title || `${g.white} – ${g.black}`}` : '1. Guess the move'), h('div.small.muted', `${g.white} – ${g.black}, ${g.site} ${g.year}. Find ${m.name.split(' ').pop()}'s moves.`), r[scoreKey(i)] ? h('span.tag.good.mt-s', `Best ${r[scoreKey(i)]}%`) : null)),
         h('button.card.click', { onclick: () => playLike('w') }, h('b', `${games.length === 1 ? '2. ' : ''}Play like ${m.name.split(' ').pop()} (White)`), h('div.small.muted', 'Your own game. Every move is checked against the rules below.'), r.style ? h('span.tag.good.mt-s', `Best style score ${r.style}%`) : null),
@@ -77,6 +90,14 @@ export function masterPage(root, ctx, id, back) {
       h('h3', 'The setup'),
       h('div.card.mb', setupRow('As White, first moves', m.setup.white), setupRow('As Black against 1.e4', m.setup.vsE4), setupRow('As Black against 1.d4', m.setup.vsD4),
         h('div.small.muted.mt', 'Study these openings:'), h('div.chip-row', m.courses.map(courseById).filter(Boolean).map((c) => h('a.chip', { href: `#/learn/openings/${c.id}` }, c.name)))));
+  }
+
+  /** The player's portrait with its add / change / remove controls. */
+  function photoBox() {
+    const change = () => pickFiles({}, async ([f]) => { if (await savePhoto(m.id, f)) overview(); else toast('That picture could not be saved', 'warn'); });
+    return h('div.gm-photo', portrait(m, 'gm-big'),
+      h('div.gm-photo-actions', h('button.btn.small.ghost', { onclick: change }, hasOwnPhoto(m.id) ? 'Change photo' : 'Add photo'),
+        hasOwnPhoto(m.id) ? h('button.btn.small.ghost', { onclick: () => { removePhoto(m.id); overview(); } }, 'Remove') : null));
   }
 
   function screen(label, side) {
@@ -285,6 +306,8 @@ export function masterPage(root, ctx, id, back) {
     const notes = {};
     const sans = [], lens = [];       // chess.load() forgets the move list, so the game record keeps its own
     const sansNow = () => sans.slice();
+    board.o.premove = { color: side, active: () => alive && !over && chess.turn() !== side && !explain };
+    let over = false;
     const glog = createRecorder({ source: 'master', title: `Playing like ${surname} (${side === 'w' ? 'White' : 'Black'})`, color: side, opp: tier(level).who, oppElo: tier(level).elo, level, extra: { master: id } });
     const styleExtra = () => ({ notes, styleScore: styleScore(all) });
 
@@ -312,6 +335,7 @@ export function masterPage(root, ctx, id, back) {
         h('button.btn.small', { onclick: () => takeback() }, icon('undo', 15), 'Take back'),
         h('button.btn.small', { onclick: () => start() }, icon('repeat', 15), 'New game'));
       status();
+      board.playPremove();
     }
     async function play(input) {
       if (chess.turn() !== side) return false;
@@ -357,14 +381,14 @@ export function masterPage(root, ctx, id, back) {
     }
     function takeback() {
       if (!history.length) return;
-      token++; clear(); chess.load(history.pop()); sans.length = lens.pop(); for (const k of Object.keys(notes)) if (+k >= sans.length) delete notes[k]; mine = Math.max(0, mine - 1); all.splice(-ids.length, ids.length);
+      token++; board.clearPremoves(); clear(); chess.load(history.pop()); over = false; sans.length = lens.pop(); for (const k of Object.keys(notes)) if (+k >= sans.length) delete notes[k]; mine = Math.max(0, mine - 1); all.splice(-ids.length, ids.length);
       board.clearOverlays(); show(null); myTurn();
     }
     function finished() {
       const r = gameOverReason(chess);
       if (mine >= 10) { const score = styleScore(all); if (score != null) save(id, { style: Math.max(record(id).style, score) }); }
       if (!r) return false;
-      token++; board.setInteractive(false); save(id, { games: record(id).games + 1 });
+      over = true; token++; board.clearPremoves(); board.setInteractive(false); save(id, { games: record(id).games + 1 });
       glog.finish(sansNow(), { ...resultOf(chess, side), ...styleExtra() });
       prompt.replaceChildren(h('div.task-ask', icon('award', 18), h('span', `${chess.isCheckmate() ? (chess.turn() === side ? 'Checkmated.' : 'Checkmate — you win!') : `Draw by ${r}.`} Style score ${styleScore(all) ?? '—'}%.`)));
       actions.replaceChildren(h('button.btn.primary', { onclick: () => start() }, 'New game'), h('button.btn', { onclick: () => overview() }, 'Done'));

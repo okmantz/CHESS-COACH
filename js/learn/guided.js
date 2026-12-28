@@ -51,7 +51,8 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
   const dropGame = () => { if (glog) glog.leave(chess.history()); glog = null; };
   const board = new Board(h('div'), { orientation: side, coords: settings.coords, legalDots: settings.legalDots, animate: settings.animations, autoQueen: false,
     canSelect: (sq) => !locked && chess.get(sq) && chess.get(sq).color === chess.turn() && chess.turn() === side,
-    legalTargets: (sq) => legalTargetsFor(chess, sq), onMove: (m) => userMove(m) });
+    legalTargets: (sq) => legalTargetsFor(chess, sq), onMove: (m) => userMove(m),
+    premove: { color: side, active: () => alive && mode === 'practice' && !over && !panel && !stopPlay && chess.turn() !== side } });
   const say = h('div'); const stat = h('div.small.muted'); const ctrl = h('div.row');
   const after = h('div'); let stopPlay = null;
   const bubble = (t, kind = '') => { if (!t) return; const b = h('div.say', { class: kind }, t); say.prepend(b); while (say.children.length > 5) say.lastChild.remove(); revealBelow(b); };
@@ -83,7 +84,7 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
     reset(); say.replaceChildren();
     if (m === 'watch') watch(); else practice();
   }
-  function reset() { if (panel) { const p = panel; panel = null; p.close(true); } if (stopPlay) { stopPlay(); stopPlay = null; } after.replaceChildren(); dropGame(); chess = new Chess(start); over = false; learnerMoves = 0; accSum = 0; hintLevel = 0; hintsUsed = 0; bestKnown = null; history = []; locked = true; board.clearOverlays(); show(null, false); board.setInteractive(false); }
+  function reset() { if (panel) { const p = panel; panel = null; p.close(true); } if (stopPlay) { stopPlay(); stopPlay = null; } after.replaceChildren(); dropGame(); board.clearPremoves(); chess = new Chess(start); over = false; learnerMoves = 0; accSum = 0; hintLevel = 0; hintsUsed = 0; bestKnown = null; history = []; locked = true; board.clearOverlays(); show(null, false); board.setInteractive(false); }
 
   /* ----- WATCH: engine plays both sides, coach narrates ----- */
   function watch() {
@@ -137,6 +138,7 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
       stat.textContent += ' · your move';
       const fen = chess.fen();
       bestOf(fen).then((b) => { if (my === token && alive && chess.fen() === fen) bestKnown = b; }).catch(() => {});
+      board.playPremove();
       return;
     }
     locked = true; board.setInteractive(false);
@@ -201,7 +203,7 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
   }
   function takeback() {
     if (over || locked && chess.turn() !== side) return;
-    token++; const n = chess.turn() === side ? 2 : 1;
+    token++; board.clearPremoves(); const n = chess.turn() === side ? 2 : 1;
     for (let i = 0; i < n; i++) { if (chess.history().length) { const u = chess.undo(); if (u && u.color === side) learnerMoves = Math.max(0, learnerMoves - 1); } }
     if (chess.history().length === 0 && chess.turn() !== side) { /* learner is to move at start */ }
     board.clearOverlays(); show(null, false); bubble('Takeback — try a different idea.'); nextTurn();
@@ -250,7 +252,7 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
   function askCoach(fen, uci, other) {
     if (panel) { panel.close(); panel = null; }
     // the game pauses while you explore (anything the engine was doing for the game is restarted afterwards)
-    token++; locked = true; board.setInteractive(false);
+    token++; locked = true; board.clearPremoves(); board.setInteractive(false);
     const moves = chess.history({ verbose: true });
     panel = coachPanel({ ctx, board, host: after, startFen: start, moves, focusFen: fen || null, focusUci: uci || null, compareWith: other || null, side,
       onClose: () => { panel = null; if (!alive) return; board.clearOverlays(); show(moves[moves.length - 1] || null, false); if (!over) nextTurn(); } });
@@ -274,7 +276,7 @@ export function guidedLesson(root, ctx, track, lesson, back, opts = {}) {
       if (learnerMoves >= lesson.moves) result = 'win';
     }
     if (!result) return false;
-    over = true; locked = true; token++; board.setInteractive(false);
+    over = true; locked = true; token++; board.clearPremoves(); board.setInteractive(false);
     finish(result, reason);
     return true;
   }

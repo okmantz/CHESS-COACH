@@ -8,7 +8,7 @@
 import { Chess } from '../../vendor/chess.js';
 import * as store from '../store.js';
 import { h, icon, confirmDialog, avatar, modal, tabs, pageHead } from '../ui.js';
-import { Board } from '../board.js';
+import { Board, premoveChip } from '../board.js';
 import { levelByN, botMove, EASE, easedElo } from '../bot.js';
 import { legalTargetsFor, checkSquare, gameOverReason, engineSafe } from '../chessutil.js';
 import { judgeMove, searchPosition } from '../judge.js';
@@ -142,7 +142,13 @@ function gameView(view, ctx, cfg, back) {
 
   const board = new Board(h('div'), { orientation: me, coords: settings.coords, legalDots: settings.legalDots, autoQueen: settings.autoQueen, animate: settings.animations, interactive: true,
     canSelect: (sq) => !over && !busy && chess.turn() === me && chess.get(sq) && chess.get(sq).color === me,
-    legalTargets: (sq) => legalTargetsFor(chess, sq), onMove: (m) => humanMove(m) });
+    legalTargets: (sq) => legalTargetsFor(chess, sq), onMove: (m) => humanMove(m),
+    premove: { color: me, active: () => !over && chess.turn() === bot && !(talk && talk.previewing) },
+    onPremoveChange: () => {
+      const old = status.parentNode && status.parentNode.querySelector('.premove-chip');
+      if (old) old.remove();
+      if (!over && board.premoves.length) status.after(premoveChip(board));
+    } });
   const stage = opponentStage(L, { color: bot, chat: settings.botChat !== false });
   const profile = store.get().profile;
   const bottom = playerBar({ name: profile.name, rating: Math.round(s0.rating.value), color: me, avatarEl: avatar(profile, 38, { ring: profile.color }) });
@@ -195,7 +201,7 @@ function gameView(view, ctx, cfg, back) {
     h('div.board-col',
       h('div.row.between.nowrapr.game-head', h('button.back', { style: { margin: 0 }, onclick: () => { if (over || !sans.length) back(); else confirmDialog('Leave this game? It stays in My games as an unfinished game, so you can review it later.', { ok: 'Leave' }).then((ok) => ok && back()); } }, icon('left', 16), 'Road'),
         h('div.row.tight', h('span.tag.accent', MODES.find((m) => m.id === cfg.mode).name), h('span.tag', `${supportLevel(cfg.level)} support`))),
-      stage.el, h('div.board-box', board.el), bottom.el, status),
+      stage.el, h('div.board-box', board.el), bottom.el, h('div.status-wrap', status)),
     h('div.side-col', strip.el, actions, talk ? talk.el : null, dock.el, checklist, asker ? asker.el : null))));
   document.body.classList.add('in-game');
   window.scrollTo(0, 0);   // start every game with the whole board in view (the setup page may have been scrolled)
@@ -368,6 +374,7 @@ function gameView(view, ctx, cfg, back) {
       intercepts++; habits.intercepted++;
       const r = interceptText(fen, mv, j);
       chess.undo();
+      board.clearPremoves();    // the move was stopped, so anything queued behind it no longer makes sense
       board.setPosition(chess.fen(), { lastMove: lastMoveOf(), animate: false, check: checkSquare(chess) });
       board.setMarks(Object.fromEntries(r.squares.map((s) => [s, 'warn'])));
       if (r.replyUci && settings.coachVisuals !== false) board.setArrows([{ from: r.replyUci.slice(0, 2), to: r.replyUci.slice(2, 4), color: COL.reply, width: 0.13, opacity: 0.85, dash: true, key: 'reply' }]);
@@ -498,7 +505,8 @@ function gameView(view, ctx, cfg, back) {
       const ph = phase();
       if (ph !== prevPhase) { prevPhase = ph; say([h('p', h('b', ph === 'middlegame' ? 'The middlegame begins.' : ph === 'endgame' ? 'We are in the endgame.' : 'Opening.')), h('p', phaseAdvice(chess.fen(), me, ph))], 'good'); }
     }
-    beginMyTurn();
+    await beginMyTurn();
+    board.playPremove();
   }
 
   function checkEnd() {
@@ -509,7 +517,7 @@ function gameView(view, ctx, cfg, back) {
   /* ---------- the report ---------- */
   async function finish(how) {
     if (over) return;
-    over = true; busy = true; board.setInteractive(false); token++;
+    over = true; busy = true; board.clearPremoves(); board.setInteractive(false); token++;
     const outcome = how === 'resign' ? 'loss' : how === 'win' ? 'win' : how === 'lose' ? 'loss' : 'draw';
     const reason = how === 'resign' ? 'resignation' : gameOverReason(chess) || 'game over';
     checklist.remove(); status.textContent = 'Preparing your report…';

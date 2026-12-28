@@ -1,3 +1,12 @@
+# Chess Coach update 7: premoves, player portraits, visual polish
+
+Unzip at the root of the repo and let it replace the files.
+
+- Premoves in games against a bot: tap or drag while the bot thinks. Queue several. Right-click, Escape, tap an empty square or press the chip to cancel.
+- Daniel Naroditsky added to the grandmasters, with three model games.
+- Every grandmaster has a portrait card instead of initials. The artwork is original; add your own photos with "Add player photos" (stored on that device) or put them in assets/masters/ (shown everywhere).
+- Visual polish, in the last section of css/redesign.css.
+
 # Chess Coach update 6: new design and the Middlegame Lab
 
 Unzip at the root of the repo and let it replace the files. This applies on top of update 5, which is already in your repo.
