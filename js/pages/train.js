@@ -26,6 +26,7 @@ import { sanFor } from '../calclogic.js';
 import { dueRetries } from '../weakness.js';
 import { markDaily } from '../daily.js';
 import { nextAction, repertoireStatus } from '../myrep.js';
+import { mgLab } from '../learn/mglab.js';
 
 const THEMES = [
   ['fork', 'Forks', 'One piece attacks two or more at once.'],
@@ -47,6 +48,7 @@ export default async function trainPage(view, ctx) {
   view.replaceChildren(root);
   const hub = () => { teardown(); teardown = () => {}; document.body.classList.remove('in-learn'); root.replaceChildren(hubView()); };
   if (mode === 'hub') hub();
+  else if (mode === 'lab') teardown = mgLab(root, ctx);
   else if (mode === 'puzzles') teardown = puzzleRunner(root, ctx, { theme: ctx.query.theme || null, count: +ctx.query.n || 0 }, ctx.query.from === 'prep' ? () => ctx.navigate('#/prep/middlegame') : hub);
   else if (mode === 'rush') teardown = rushRunner(root, ctx, hub);
   else if (mode === 'eye') teardown = eyeTrainer(root, ctx, () => ctx.navigate('#/train'));
@@ -59,6 +61,7 @@ export default async function trainPage(view, ctx) {
   return () => teardown();
 }
 
+let hubFilter = 'all';          // the category tab stays where you left it
 function hubView() {
   const s = store.get();
   const due = s.mistakes.filter((m) => (m.due || 0) <= Date.now()).length;
@@ -66,35 +69,49 @@ function hubView() {
   const na = nextAction(), st = repertoireStatus();
   const focus = focusSkills(s)[0];
   const row = (href, ic, title, sub) => h('a.tr-row', { href }, h('span.tr-ic', icon(ic, 20)), h('span.grow', h('b', title), h('small', sub)), icon('right', 16));
-  const group = (title, ...rows) => h('section.tr-group', h('h3', title), h('div', ...rows));
-  return h('div.tr-page',
-    h('h1', 'Train'),
-    h('p.muted', 'Not sure what to do? Use Today. This is for when you want something specific.'),
-    h('a.tr-pick', { href: `#/program/drill/${focus.id}` }, h('span.grow', h('b', `Your weak spot: ${focus.name.toLowerCase()}`), h('small', focus.habit)), h('span.btn.primary.small', 'Train')),
-    group('Play your openings out',
-      row('#/train/lines', 'swords', 'Opening → Middlegame', 'Drill a line, then choose the best move turn by turn')),
-    group('Tactics',
+  const group = (id, hue, title, ...rows) => h('section.tr-group', { dataset: { cat: id }, style: { '--hue': String(hue) } }, h('h3', title), h('div', ...rows));
+  const groups = [
+    group('middlegame', 265, 'Middlegame',
+      row('#/train/lab', 'bulb', 'Middlegame Lab', 'Breaks, structure, weak squares, safety, tactics'),
+      row('#/train/lines', 'swords', 'Opening → Middlegame', 'Drill a line, then choose the best move turn by turn'),
+      row('#/learn/middlegames', 'book', 'Middlegame plans', 'What to do after the opening'),
+      row('#/learn/strategy', 'chart', 'Strategy', 'Outposts, structure, prophylaxis')),
+    group('tactics', 28, 'Tactics and calculation',
       row('#/train/calc', 'target', 'Calculation: find the best move', dueRetries(s).length ? `${dueRetries(s).length} you missed are due` : 'Candidates, their best reply, your follow-up'),
       row('#/train/puzzles', 'zap', 'Puzzles', `Adapts to you. Rating ${s.puzzles.rating}`),
+      row('#/train/rush', 'flame', 'Puzzle rush', `Best ${s.puzzles.rush.best}`),
+      h('details.tr-themes', h('summary', 'Choose a tactic'), h('div', THEMES.map(([id, name]) => h('a', { href: `#/train/puzzles?theme=${id}` }, `${name}${acc(id)}`))))),
+    group('safety', 162, 'Board safety and your mistakes',
       row('#/train/safe', 'shield', 'Safe or blunder?', 'Stop giving pieces away'),
       row('#/train/eye', 'eye', 'Checks, captures, threats', 'Train what you look for'),
       row('#/train/scope', 'target', 'SCOPE: what to look for', scopeHubLine(s)),
-      row('#/train/mistakes', 'repeat', 'Your own mistakes', s.mistakes.length ? `${due} due` : 'Fills up from your games'),
-      row('#/train/rush', 'flame', 'Puzzle rush', `Best ${s.puzzles.rush.best}`),
-      h('details.tr-themes', h('summary', 'Choose a tactic'), h('div', THEMES.map(([id, name]) => h('a', { href: `#/train/puzzles?theme=${id}` }, `${name}${acc(id)}`))))),
-    group('Openings',
+      row('#/train/mistakes', 'repeat', 'Your own mistakes', s.mistakes.length ? `${due} due` : 'Fills up from your games')),
+    group('openings', 215, 'Openings',
       row(na.href, 'book', 'My repertoire', st.list.length ? na.text : 'Choose the openings you play'),
       row('#/learn/openings', 'book', 'Opening lessons', 'Main line first, then branches')),
-    group('Middlegame and endgame',
-      row('#/learn/middlegames', 'target', 'Middlegame plans', 'What to do after the opening'),
-      row('#/learn/endgames', 'award', 'Endgames', 'Mates, pawn and rook endings'),
-      row('#/learn/strategy', 'bulb', 'Strategy', 'Outposts, structure, prophylaxis')),
-    group('Master level',
+    group('endgame', 325, 'Endgames',
+      row('#/learn/endgames', 'award', 'Endgames', 'Mates, pawn and rook endings')),
+    group('study', 45, 'Study and test',
       row('#/learn/masters', 'award', 'Play like a grandmaster', 'Their rules and best games'),
       row('#/prep', 'trophy', 'Tournament prep', 'Get ready for an event'),
-      row('#/program', 'trend', 'Level test and road plan', 'Measure every skill')),
-    group('New to chess',
-      row('#/learn/basics', 'graduation', 'Start from zero', 'How pieces move and how to win')));
+      row('#/program', 'trend', 'Level test and road plan', 'Measure every skill'),
+      row('#/learn/basics', 'graduation', 'Start from zero', 'How pieces move and how to win'))];
+  const tabs = h('div.seg-pills.tr-tabs', { role: 'tablist' });
+  const list = h('div.tr-groups', groups);
+  const show = (id) => {
+    hubFilter = id;
+    for (const g of groups) g.classList.toggle('hidden', id !== 'all' && g.dataset.cat !== id);
+    list.classList.toggle('one', id !== 'all');
+    tabs.replaceChildren(...[['all', 'All'], ['middlegame', 'Middlegame'], ['tactics', 'Tactics'], ['safety', 'Safety'], ['openings', 'Openings'], ['endgame', 'Endgames'], ['study', 'Study']]
+      .map(([k, label]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(k === id), class: k === id ? 'active' : '', onclick: () => show(k) }, label)));
+  };
+  show(hubFilter);
+  return h('div.tr-page',
+    h('header.tr-head', h('h1', 'Train'), h('p.muted', 'Pick a skill. For a ready-made plan, use Today.')),
+    h('div.tr-feature',
+      h('a.tr-hero', { href: '#/train/lab' }, h('span.eyebrow', 'New'), h('b', 'Middlegame Lab'), h('small', 'Find a plan, keep your pieces, spot the shot'), h('span.btn.primary.small', 'Open the Lab')),
+      h('a.tr-pick', { href: `#/program/drill/${focus.id}` }, h('span.grow', h('b', `Your weak spot: ${focus.name.toLowerCase()}`), h('small', focus.habit)), h('span.btn.small', 'Train'))),
+    tabs, list);
 }
 
 /* shared puzzle board UI ------------------------------------------------ */

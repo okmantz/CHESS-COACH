@@ -101,7 +101,7 @@ test('prep: items tick off by hand, by practice, and a stage completes when all 
   // an opening line drilled after the session started ticks itself
   const first = P.stageItems('open', 'warmup', list)[0];
   assert.equal(first.checked, false);
-  store.update((s) => { s.myrep = s.myrep || { courses: {}, lines: {} }; const c = s.myrep.lines[first.course.id] || (s.myrep.lines[first.course.id] = {}); c[first.key] = { box: 1, due: 0, n: 1, ok: 1, miss: 0, last: Date.now() + 5, first: Date.now() }; });
+  store.update((s) => { s.myrep = s.myrep || { courses: {}, lines: {} }; const c = s.myrep.lines[first.course.id] || (s.myrep.lines[first.course.id] = {}); c[first.key] = { box: 1, due: 0, n: 1, ok: 1, miss: 0, last: Date.now(), first: Date.now() }; });
   assert.equal(P.stageItems('open', 'warmup', list)[0].auto, true);
   // a won endgame lesson ticks itself
   const e0 = P.stageItems('end', 'warmup', list)[0];

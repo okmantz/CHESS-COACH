@@ -9,6 +9,7 @@ import { unstudied, studyGames } from '../importer.js';
 import * as Prep from '../prep.js';
 import { thinkSummary } from '../thinking.js';
 import { weakSpots, dueRetries } from '../weakness.js';
+import { MODULES } from '../data/mglab.js';
 
 export default async function home(view, ctx) {
   const s = store.get();
@@ -24,101 +25,83 @@ export default async function home(view, ctx) {
   const floor = [0, 600, 800, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2400, 2600].filter((x) => x <= level).pop() || 0;
   const pct = Math.max(4, Math.min(100, ((level - floor) / (goal - floor)) * 100));
 
-  const hero = h('section.td-hero',
-    worst ? h('a.td-board', { href: '#/teacher?from=mistakes', 'aria-label': 'Argue this position with the coach' },
-      miniBoard(worst.fen, { orientation: worst.color, arrows: [{ from: worst.played.slice(0, 2), to: worst.played.slice(2, 4), color: '#e8695f' }], label: 'A position from your game' }),
-      h('span', `You played ${worst.san} here. Find better.`)) : null,
+  const steps_ = steps.map((x, i) => h('li', { class: x.done ? 'done' : x === next ? 'next' : '' },
+    h('a', { href: x.href },
+      h('span.td-num', x.done ? icon('check', 15) : String(i + 1)),
+      h('span.grow', h('b', x.title), h('small', x.progress && !x.done && x.progress[0] ? `${x.progress[0]} of ${x.progress[1]} done` : `${x.mins} min`)),
+      icon('right', 16))));
+
+  /* one card for the day: what to do now, then the rest of the list */
+  const plan = h('section.panel.td-plan',
+    h('div.panel-head', h('h3', "Today's plan"), h('span.tag', `${done}/${steps.length} done`)),
     h('div.td-next',
       next ? h('h2', next.title) : h('h2', 'Training done for today'),
       h('p', next ? next.why : 'Play another game, or argue a position with the coach. Anything you do still counts.'),
       h('a.btn.primary.big.block', { href: next ? next.href : '#/teacher' }, icon(next ? 'play' : 'swords', 18), next ? (done ? 'Continue training' : 'Start training') : 'Open the Teacher'),
-      next ? h('div.td-meta', `About ${minutes} minutes left`) : null));
+      next ? h('div.td-meta', `About ${minutes} minutes left`) : null),
+    h('ol.td-steps', steps_),
+    live ? h('a.btn.block.mt', { href: '#/play' }, icon('play', 16), 'Resume your unfinished game') : null);
 
-  const list = h('ol.td-steps', steps.map((x, i) => h('li', { class: x.done ? 'done' : x === next ? 'next' : '' },
-    h('a', { href: x.href },
-      h('span.td-num', x.done ? icon('check', 15) : String(i + 1)),
-      h('span.grow', h('b', x.title), h('small', x.progress && !x.done && x.progress[0] ? `${x.progress[0]} of ${x.progress[1]} done` : `${x.mins} min`)),
-      icon('right', 16)))));
+  const lab = h('section.panel.td-lab',
+    h('div.eyebrow', 'Middlegame Lab'),
+    h('h2', 'Train the part that decides your games'),
+    h('div.td-chips', MODULES.map((m) => h('a', { href: `#/train/lab?m=${m.id}`, style: { '--hue': String(m.hue) } }, icon(m.icon, 14), m.name))),
+    h('div.row.nowrapr', h('a.btn.primary.grow', { href: '#/train/lab?m=workout' }, icon('play', 17), 'Workout'), h('a.btn', { href: '#/train/lab' }, 'Open Lab')));
 
-  const focus = focusSkills(s).slice(0, 3);
-  const learned = known
-    ? h('section.td-block',
-      h('div.td-block-head', h('h3', 'What I am working on with you'), h('a', { href: '#/coach' }, 'See all')),
-      h('div.td-focus', focus.map((f) => h('a', { href: `#/program/drill/${f.id}` }, h('b', f.name), h('small', f.why), h('span.td-go', 'Train')))),
-      style.traits[0] ? h('p.td-trait', style.traits[0]) : null)
-    : h('section.td-block.td-import',
-      h('h3', 'Teach me how you play'),
-      h('p', 'Import your recent Chess.com or Lichess games. The coach reviews them and builds your training from your real mistakes.'),
-      h('a.btn.primary', { href: '#/coach?import=1' }, icon('download', 16), 'Import my games'));
-
-  /* Tournament prep: the flagship, right under the training button */
+  /* Tournament prep and the other shortcuts, as one tidy set of tiles */
   const picks = Prep.tournamentList();
   const ready = picks.length ? Math.round(Prep.readiness().total * 100) : 0;
-  const flagship = h('a.td-prep', { href: '#/prep' },
-    h('span.td-prep-ic', icon('trophy', 26)),
-    h('span.grow', h('b', 'Tournament prep'), h('small', picks.length ? picks.map((c) => c.name).join(' · ') : 'Openings, middlegames and endgames before your next event'),
-      h('span.td-bar', h('i', { style: { width: `${Math.max(3, ready)}%` } }))),
-    h('span.td-prep-go', h('b', `${ready}%`), h('small', 'ready')));
+  const tile = (href, ic, hue, title, sub) => h('a.tile', { href, style: { '--hue': String(hue) } }, h('span.tile-ic', icon(ic, 20)), h('b', title), h('small', sub));
+  const due = dueRetries(s).length, think = thinkSummary(s);
+  const tiles = h('div.tile-grid',
+    tile('#/prep', 'trophy', 45, 'Tournament prep', picks.length ? `${ready}% ready` : 'Get ready for your event'),
+    tile('#/train/lines', 'swords', 215, 'Opening → Middlegame', 'Play your lines on'),
+    tile('#/train/calc', 'target', 162, 'Find the best move', due ? `${due} to retry` : '5 positions'),
+    tile('#/learn/middlegames/think', 'bulb', 265, 'Think it through', think ? think.text : 'Threats, plan, choice'));
 
+  /* everything the coach has noticed, in one list with no repeats */
   const form = analyze(s, { date: store.today() });
-  const report = form.weak.length || form.strong.length ? h('section.td-block',
-    h('div.td-block-head', h('h3', 'From your latest training')),
-    form.weak.length ? h('div.td-focus', form.weak.slice(0, 4).map((w) => h('a', { href: w.href }, h('b', w.title), h('small', w.why), h('span.td-go', 'Train')))) : h('p.td-trait', 'Nothing is slipping right now.'),
-    form.strong.length ? h('p.td-trait', `Going well: ${form.strong.slice(0, 3).map((x) => `${x.title.toLowerCase()} (${x.detail})`).join(', ')}.`) : null) : null;
+  const seen = new Set(), rows = [];
+  const push = (name, why, href) => { if (rows.length < 5 && !seen.has(name) && !seen.has(href)) { seen.add(name); seen.add(href); rows.push({ name, why, href }); } };
+  for (const w of weakSpots(s)) push(w.name, `${w.why} ${w.tip}`, w.href);
+  for (const w of form.weak) push(w.title, w.why, w.href);
+  if (known) for (const f of focusSkills(s).slice(0, 3)) push(f.name, f.why, `#/program/drill/${f.id}`);
+
+  const focusPanel = h('section.panel.td-block',
+    h('div.panel-head', h('h3', 'What to fix next'), h('a', { href: '#/coach' }, 'See all')),
+    rows.length ? h('div.td-focus', rows.map((r) => h('a', { href: r.href }, h('b', r.name), h('small', r.why), h('span.td-go', 'Train')))) : h('p.td-trait', 'Nothing is slipping right now.'),
+    form.strong.length ? h('p.td-trait', `Going well: ${form.strong.slice(0, 3).map((x) => x.title.toLowerCase()).join(', ')}.`) : null,
+    style.traits[0] ? h('p.td-trait', style.traits[0]) : null);
+
+  const importPanel = known ? null : h('section.panel.td-import',
+    h('h3', 'Teach me how you play'),
+    h('p', 'Import your recent Chess.com or Lichess games. The coach reviews them and builds your training from your real mistakes.'),
+    h('a.btn.primary', { href: '#/coach?import=1' }, icon('download', 16), 'Import my games'));
+
+  const argue = worst ? h('a.panel.td-board', { href: '#/teacher?from=mistakes', 'aria-label': 'Argue this position with the coach' },
+    miniBoard(worst.fen, { orientation: worst.color, arrows: [{ from: worst.played.slice(0, 2), to: worst.played.slice(2, 4), color: '#f0686b' }], label: 'A position from your game' }),
+    h('span', h('b', `You played ${worst.san} here.`), 'Find better with the coach.')) : null;
 
   const games = s.games.filter(countsAsGame).length;
   view.replaceChildren(h('div.page.td-page',
     h('header.td-head',
-      h('h1', s.profile.name && s.profile.name !== 'Player' ? `${s.profile.name}, let's get to ${goal}` : `Let's get to ${goal}`),
-      h('div.td-goal', h('b', String(level)), h('div.td-bar', h('i', { style: { width: `${pct}%` } })), h('span', String(goal))),
-      !(s.profile.ext && s.profile.ext.rating) ? h('a.td-fix', { href: '#/coach?import=1' }, games ? 'Rating look wrong? Set your real one' : 'Set your rating') : null),
-    hero, flagship, linesLink(), calcLink(s), thinkLink(s), list, spotsBlock(s),
-    live ? h('a.btn.block', { href: '#/play' }, icon('play', 16), 'Resume your unfinished game') : null,
-    report, learned));
+      h('div.td-ring', { style: { '--p': String(Math.round(pct)) } }, h('b', String(level))),
+      h('div.grow',
+        h('h1', s.profile.name && s.profile.name !== 'Player' ? `${s.profile.name}, let's get to ${goal}` : `Let's get to ${goal}`),
+        h('div.td-goal', h('span', `${goal - level} points to go`), !(s.profile.ext && s.profile.ext.rating) ? h('a.td-fix', { href: '#/coach?import=1' }, games ? 'Set your real rating' : 'Set your rating') : null))),
+    h('div.td-cols',
+      h('div.td-col', plan, importPanel, argue),
+      h('div.td-col', lab, tiles, rows.length || known ? focusPanel : null))));
 
   // games the coach has not looked at yet are reviewed here, so the plan reflects them without another tap
   const waiting = unstudied(2);
   if (!waiting.length || !ctx || !ctx.engine) return undefined;
   let alive = true;
   const status = h('div.td-meta', 'Studying your latest game…');
-  hero.querySelector('.td-next').append(status);
+  plan.querySelector('.td-next').append(status);
   studyGames(ctx, waiting, { shouldStop: () => !alive, onProgress: (p) => { status.textContent = `Studying your latest game… ${Math.round(p * 100)}%`; } })
     .then(() => { if (alive) home(view, null); })
     .catch(() => { status.remove(); });
   return () => { alive = false; };
 }
 
-/** Your openings played on into the middlegame: the positional trainer. */
-function linesLink() {
-  return h('a.td-prep.td-think', { href: '#/train/lines' },
-    h('span.td-prep-ic', icon('swords', 24)),
-    h('span.grow', h('b', 'Opening → Middlegame'), h('small', 'Drill your line, then pick each move by the position it leads to.')),
-    icon('right', 18));
-}
-
-/** Best-move training, with anything you missed waiting to be retried. */
-function calcLink(s) {
-  const due = dueRetries(s).length;
-  return h('a.td-prep.td-think', { href: '#/train/calc' },
-    h('span.td-prep-ic', icon('target', 24)),
-    h('span.grow', h('b', 'Find the best move'), h('small', due ? `${due} position${due === 1 ? '' : 's'} you missed ${due === 1 ? 'is' : 'are'} waiting.` : 'List candidates, play their best reply, then compare. 5 positions.')),
-    icon('right', 18));
-}
-
-/** What every puzzle, drill and game so far says you should fix first. */
-function spotsBlock(s) {
-  const spots = weakSpots(s);
-  if (!spots.length) return null;
-  return h('section.td-block',
-    h('div.td-block-head', h('h3', 'What is costing you most')),
-    h('div.td-focus', spots.map((w) => h('a', { href: w.href }, h('b', w.name), h('small', `${w.why} ${w.tip}`), h('span.td-go', 'Train')))));
-}
-
-/** The middlegame thinking trainer, right under Tournament prep: the middlegame is where most points are lost at club level. */
-function thinkLink(s) {
-  const t = thinkSummary(s);
-  return h('a.td-prep.td-think', { href: '#/learn/middlegames/think' },
-    h('span.td-prep-ic', icon('target', 24)),
-    h('span.grow', h('b', 'Middlegame: think it through'), h('small', t ? `${t.text}. Positions from your own games first.` : 'Threats, plan, candidates, choice: train the routine on positions from your own games.')),
-    icon('right', 18));
-}
