@@ -17,13 +17,7 @@
 }
 [data-theme="amoled"] { --bg: #000; --surface: #0a0c14; --surface-2: #10131f; --surface-3: #1a1f30; --border: #262d44; --border-soft: #161a29; --card-bg: #0a0c14; }
 html, html[data-theme] { background: var(--bg); }
-@media (min-width: 0px) {
-  html[data-theme="dark"], html[data-theme="light"] {
-    background: radial-gradient(900px 520px at 85% -10%, color-mix(in srgb, var(--accent) 17%, transparent), transparent 70%),
-      radial-gradient(700px 480px at -10% 12%, color-mix(in srgb, #a06bff 11%, transparent), transparent 70%), var(--bg);
-    background-attachment: fixed;
-  }
-}
+/* the soft glow behind the page is drawn once, on the fixed body::before layer further down (cheap to scroll) */
 body { font-family: var(--font); letter-spacing: 0; background: transparent; }
 h1, h2, h3, h4, .brand-text { font-family: var(--font-display); }
 h1 { font-size: 1.85rem; font-weight: 750; line-height: 1.1; letter-spacing: -.022em; }

@@ -125,11 +125,53 @@ export function conceptsForMistake(m) {
   return out;
 }
 
-/** {conceptId: how many of your saved game mistakes involve it}. Only mistakes from real games (not from drills). */
-export function gameEvidence(state, { max = 150 } = {}) {
+/* Working out one mistake takes a few milliseconds, so 150 of them would freeze the screen. Each result is remembered
+   (also between visits), and studyMistakes() fills in the missing ones in small slices. */
+const EVIDENCE_KEY = 'chesscoach.fundev.v1';
+const EVIDENCE_KEEP = 400;
+let memo = null;
+const mistakeKey = (m) => `${m.fen}|${m.played}|${m.best}`;
+function memory() {
+  if (memo) return memo;
+  memo = new Map();
+  try { for (const [k, v] of JSON.parse(localStorage.getItem(EVIDENCE_KEY) || '[]')) memo.set(k, v); } catch (e) { /* no saved results */ }
+  return memo;
+}
+function remember() {
+  try { localStorage.setItem(EVIDENCE_KEY, JSON.stringify([...memory()].slice(-EVIDENCE_KEEP))); } catch (e) { /* storage full or missing: keep in memory */ }
+}
+function conceptsFor(m) {
+  const k = mistakeKey(m);
+  let v = memory().get(k);
+  if (!v) { v = [...conceptsForMistake(m)]; memory().set(k, v); }
+  return v;
+}
+const gameMistakes = (state, max) => (state.mistakes || []).filter((x) => !x.source).slice(-max);
+
+/** Mistakes from real games that have not been worked out yet. */
+export const pendingMistakes = (state, { max = 150 } = {}) => gameMistakes(state, max).filter((m) => !memory().has(mistakeKey(m)));
+
+/** Work through the pending mistakes without blocking the page: at most `budget` ms of work, then let the screen breathe. */
+export async function studyMistakes(state, { max = 150, budget = 12, shouldStop = () => false, onProgress } = {}) {
+  const todo = pendingMistakes(state, { max });
+  let i = 0;
+  while (i < todo.length && !shouldStop()) {
+    const until = Date.now() + budget;
+    do { conceptsFor(todo[i++]); } while (i < todo.length && Date.now() < until);
+    if (onProgress) onProgress(i, todo.length);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  if (i) remember();
+  return i === todo.length;
+}
+
+/** {conceptId: how many of your saved game mistakes involve it}. Only mistakes from real games (not from drills).
+    With `cachedOnly` it counts just the mistakes already worked out, which is instant. */
+export function gameEvidence(state, { max = 150, cachedOnly = false } = {}) {
   const out = {};
-  for (const m of (state.mistakes || []).filter((x) => !x.source).slice(-max)) {
-    for (const id of conceptsForMistake(m)) out[id] = (out[id] || 0) + 1;
+  for (const m of gameMistakes(state, max)) {
+    if (cachedOnly && !memory().has(mistakeKey(m))) continue;
+    for (const id of conceptsFor(m)) out[id] = (out[id] || 0) + 1;
   }
   return out;
 }
@@ -151,11 +193,11 @@ export function needScores(state, evidence = gameEvidence(state), now = Date.now
 }
 
 /** The next thing to do, in course order unless your games point somewhere clearly worse. */
-export function nextStep(state, now = Date.now()) {
+export function nextStep(state, now = Date.now(), evidence = null) {
   const due = reviewDue(state, now);
   if (due.length) return { concept: due[0], stage: 'test', why: 'Due for review. Pass it again to keep it.' };
   const started = CONCEPTS.find((c) => levelOf(state, c.id) === 1 || levelOf(state, c.id) === 2);
-  const ev = gameEvidence(state);
+  const ev = evidence || gameEvidence(state);
   const top = needScores(state, ev, now).find((x) => x.games >= 3 && x.level < 2);
   const stageFor = (c) => { const l = levelOf(state, c.id); return l === 0 ? 'learn' : l === 1 ? 'practice' : 'test'; };
   if (started) return { concept: started, stage: stageFor(started), why: 'Finish what you started.' };
@@ -165,8 +207,8 @@ export function nextStep(state, now = Date.now()) {
 }
 
 /** A mixed set weighted to your weak spots: [{concept, weight}] picked without replacing until all are used. */
-export function smartMix(state, n = 10, { rand = Math.random, now = Date.now() } = {}) {
-  const scores = needScores(state, gameEvidence(state), now);
+export function smartMix(state, n = 10, { rand = Math.random, now = Date.now(), evidence = null } = {}) {
+  const scores = needScores(state, evidence || gameEvidence(state), now);
   const started = scores.filter((x) => x.level >= 1 || x.games > 0);
   const pool = (started.length >= 4 ? started : scores).map((x) => ({ ...x }));
   const out = [];

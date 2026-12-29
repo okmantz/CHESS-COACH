@@ -37,7 +37,7 @@
 /* ============================================================ 1. base */
 html { background: var(--bg); }
 @media (min-width: 960px) {
-  html { background: radial-gradient(1100px 560px at 78% -8%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 65%), var(--bg); background-attachment: fixed; }
+  html { background: radial-gradient(1100px 560px at 78% -8%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 65%), var(--bg); }
   [data-theme="amoled"] html, html[data-theme="amoled"] { background: var(--bg); }
 }
 body { font-feature-settings: "cv11", "ss01"; text-rendering: optimizeLegibility; letter-spacing: -.003em; }

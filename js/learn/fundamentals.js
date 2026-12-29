@@ -59,8 +59,11 @@ export function fundamentalsPage(root, ctx, id) {
   }
   function home() {
     const s = state();
-    const next = P.nextStep(s);
-    const ev = P.gameEvidence(s);
+    // draw at once with what is already worked out; the rest of your games are read in the background
+    const ev = P.gameEvidence(s, { cachedOnly: true });
+    const next = P.nextStep(s, Date.now(), ev);
+    const waiting = P.pendingMistakes(s).length;
+    const reading = waiting ? h('p.small.muted', { role: 'status' }, `Reading your games… 0 of ${waiting}`) : null;
     const need = P.needScores(s, ev).filter((x) => x.games > 0 || (x.acc != null && x.acc < 0.75)).slice(0, 4);
     const strong = CONCEPTS.filter((c) => P.levelOf(s, c.id) >= 3);
     const due = P.reviewDue(s);
@@ -76,7 +79,7 @@ export function fundamentalsPage(root, ctx, id) {
         h('div.row.tight', h('a.btn.small', { href: `${BASE}/smart` }, icon('target', 14), 'Smart practice'),
           h('a.btn.small', { href: `${BASE}/placement` }, icon('chart', 14), 'Placement check'), ext(PLAYLIST, icon('tri', 13), 'Watch the playlist'))),
       due.length ? h('div.card', h('h3', `Due for review (${due.length})`), h('p.small.muted', 'Passing a review on a later day turns a passed test into Mastered.'), due.map((c) => h('a.fund-row', { href: `${BASE}/${c.id}?stage=test` }, h('span.grow', h('b', c.name)), badge(c.id), icon('right', 16)))) : null,
-      h('div.card', h('h3', 'Your weak spots'),
+      h('div.card', h('h3', 'Your weak spots'), reading,
         need.length ? need.map((x) => conceptRow(conceptById(x.id), x.games ? `Seen in ${x.games} mistake${x.games === 1 ? '' : 's'} from your games${x.acc != null ? ` · ${pct(x.acc)} in drills` : ''}` : `${pct(x.acc)} right in drills lately`))
           : h('p.small.muted.m0', games ? 'No clear weak spot yet. Do the placement check or a few drills.' : 'Play a game and review it, or do the placement check. Your mistakes are then sorted into these skills and practice leans towards them.'),
         strong.length ? h('p.small.muted', h('b', 'Strengths: '), F.list(strong.slice(0, 6).map((c) => c.name.toLowerCase())), '.') : null),
@@ -89,6 +92,10 @@ export function fundamentalsPage(root, ctx, id) {
       }),
       h('p.xs.muted', DISCLAIMER),
     );
+    if (waiting) {
+      P.studyMistakes(s, { shouldStop: () => dead, onProgress: (done, total) => { reading.textContent = `Reading your games… ${done} of ${total}`; } })
+        .then((finished) => { if (finished && !dead) home(); });
+    }
   }
   function unitPage(u) {
     view.replaceChildren(
@@ -200,15 +207,23 @@ export function fundamentalsPage(root, ctx, id) {
   function smartPage() {
     document.body.classList.add('in-learn');
     const s = state();
-    const ids = P.smartMix(s, 10);
+    const body = h('div.fund-body');
+    view.replaceChildren(h('a.small', { href: BASE }, '← Fundamentals'), h('h2.m0', 'Smart practice'), h('p.small.muted', 'A mix weighted towards what your games and drills show you need most.'), body);
+    if (P.pendingMistakes(s).length) {
+      const status = h('div.card', { role: 'status' }, 'Building your mix from your games…');
+      body.append(status);
+      P.studyMistakes(s, { shouldStop: () => dead, onProgress: (done, total) => { status.textContent = `Building your mix from your games… ${done} of ${total}`; } })
+        .then((finished) => { if (finished && !dead) { body.replaceChildren(); startSmart(s, body); } });
+    } else startSmart(s, body);
+  }
+  function startSmart(s, body) {
+    const ids = P.smartMix(s, 10, { evidence: P.gameEvidence(s, { cachedOnly: true }) });
     const used = new Set();
     const set = ids.map((cid) => {
       const item = P.pickPositions(s, cid, bank(cid).filter((x) => !used.has(P.posKey(x))), 1)[0];
       if (item) used.add(P.posKey(item));
       return item ? { concept: conceptById(cid), item } : null;
     }).filter(Boolean);
-    const body = h('div.fund-body');
-    view.replaceChildren(h('a.small', { href: BASE }, '← Fundamentals'), h('h2.m0', 'Smart practice'), h('p.small.muted', 'A mix weighted towards what your games and drills show you need most.'), body);
     runSet(body, set, { mode: 'practice', title: 'Smart practice', showName: true, done: (res) => summary(body, res, [['Another set', () => ctx.navigate(`${BASE}/smart?t=${Date.now()}`), true], ['Course home', () => ctx.navigate(BASE)]], 'Skills you missed are now weighted higher.') });
   }
   function placementPage() {

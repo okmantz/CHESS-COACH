@@ -12,3 +12,5 @@ Chess Coach is released under the **GNU GPL v3** (see `LICENSE`) because it bund
 
 Inspired by Lichess (win-probability and accuracy formulas are the published Lichess approximations) and OpenChess.
 The coach is a rule-based system fed by Stockfish evaluations. It is not a language model.
+
+`vendor/chess.js` is modified: in `moves({ verbose: true })` the `san`, `before` and `after` values are computed only when read.

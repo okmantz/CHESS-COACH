@@ -1292,6 +1292,36 @@ const ROOK = 'r';
 const QUEEN = 'q';
 const KING = 'k';
 const DEFAULT_POSITION = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+// CHESS-COACH patch: `san`, `before` and `after` are worked out only when read. Upstream builds all three for EVERY
+// move in moves({verbose:true}), including a full legal-move generation per move, which froze the app for many seconds.
+let lazyBoard = null;
+let lazyFen = null;
+function boardFor(fen) {
+    if (fen !== lazyFen) {
+        lazyBoard = new Chess(fen, { skipValidation: true });
+        lazyFen = fen;
+    }
+    return lazyBoard;
+}
+function lazyProp(target, name, compute) {
+    let value;
+    let done = false;
+    Object.defineProperty(target, name, {
+        enumerable: true, // so spreading or JSON-saving a move still includes it
+        configurable: true,
+        get() {
+            if (!done) {
+                value = compute();
+                done = true;
+            }
+            return value;
+        },
+        set(v) {
+            value = v;
+            done = true;
+        },
+    });
+}
 class Move {
     color;
     from;
@@ -1306,11 +1336,8 @@ class Move {
      * `isBigPawn`
      */
     flags;
-    san;
     lan;
-    before;
-    after;
-    constructor(chess, internal) {
+    constructor(chess, internal, before = chess.fen()) {
         const { color, piece, from, to, flags, captured, promotion } = internal;
         const fromAlgebraic = algebraic(from);
         const toAlgebraic = algebraic(to);
@@ -1318,18 +1345,19 @@ class Move {
         this.piece = piece;
         this.from = fromAlgebraic;
         this.to = toAlgebraic;
-        /*
-         * HACK: The chess['_method']() calls below invoke private methods in the
-         * Chess class to generate SAN and FEN. It's a bit of a hack, but makes the
-         * code cleaner elsewhere.
-         */
-        this.san = chess['_moveToSan'](internal, chess['_moves']({ legal: true }));
+        lazyProp(this, 'san', () => {
+            const board = boardFor(before);
+            return board['_moveToSan'](internal, board['_moves']({ legal: true }));
+        });
         this.lan = fromAlgebraic + toAlgebraic;
-        this.before = chess.fen();
-        // Generate the FEN for the 'after' key
-        chess['_makeMove'](internal);
-        this.after = chess.fen();
-        chess['_undoMove']();
+        this.before = before;
+        lazyProp(this, 'after', () => {
+            const board = boardFor(before);
+            board['_makeMove'](internal);
+            const fen = board.fen();
+            board['_undoMove']();
+            return fen;
+        });
         // Build the text representation of the move flags
         this.flags = '';
         for (const flag in BITS) {
@@ -2345,7 +2373,8 @@ class Chess {
     moves({ verbose = false, square = undefined, piece = undefined, } = {}) {
         const moves = this._moves({ square, piece });
         if (verbose) {
-            return moves.map((move) => new Move(this, move));
+            const before = this.fen();
+            return moves.map((move) => new Move(this, move, before));
         }
         else {
             return moves.map((move) => this._moveToSan(move, moves));

@@ -1,5 +1,12 @@
 # Chess Coach update 9: loading fix, offline recovery, lighter on the computer
 
+## Freeze fix and speed
+- Learn > Fundamentals no longer freezes the tab. It draws at once and reads your saved mistakes in small background slices, remembering each result.
+- Smart practice shows progress instead of hanging.
+- Listing legal moves is several times faster everywhere (notation is only worked out when it is needed).
+- My games shows 24 at a time, with a "Show more" button.
+- Lighter background: no more full-screen repaint while scrolling.
+
 Unzip at the root of the repo and upload everything in ONE commit.
 
 - Endless loading screen: a broken offline copy now replaces itself, and the loading screen offers "Repair and reload". Progress is never touched.
