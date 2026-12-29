@@ -43,7 +43,8 @@ export function defaults() {
     skills2: {},      // evidence per calculation skill (js/weakness.js)
     retry: [],        // positions you got wrong, coming back by spaced repetition
     calcSeen: {},
-    mglab: { items: {}, mods: {} },  // Middlegame Lab progress (js/mglabplan.js)
+    mglab: { items: {}, mods: {} },
+    fund: { concepts: {}, watched: {} }, // Fundamentals course (js/fundplan.js)  // Middlegame Lab progress (js/mglabplan.js)
   };
 }
 

@@ -51,6 +51,9 @@ On phones the Learn section has a section switcher, search across every lesson/o
 
 Basics, Tactics, **Strategy** (the "why" behind moves, `js/data/strategy.js`), Openings, Middlegames, Endgames and a **Glossary** (`js/data/glossary.js`). `tests/ladder.test.mjs` fails if the road points to a lesson that does not exist.
 
+## Chess Fundamentals course
+Learn > Fundamentals follows the five videos of John Bartholomew's Chess Fundamentals series. 27 skills, each with a lesson, worked example, practice, test and a short game, plus spaced review and practice aimed at your weak spots. Course text is in `js/data/fundamentals.js`, the grading rules in `js/fundcoach.js`. Practice positions are generated and engine-checked with `node scripts/gen-fundbank.mjs`.
+
 ## Coaching and practice
 
 - **Why that move?** After a puzzle, one of your own mistakes or a lesson answer, the coach explains the idea, walks the line, shows the tempting moves that are worse (with the reply that punishes them) and how to meet other defences. Tap any move to see it on the board.

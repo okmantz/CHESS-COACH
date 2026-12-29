@@ -52,7 +52,7 @@ function renderChrome() {
   const mobileItem = (n) => h('a.nav-item', { href: n.hash, dataset: { id: n.id } }, h('span.nav-ic', icon(n.icon, 22)), h('span.nav-label', n.label));
   side.replaceChildren(
     h('a.brand', { href: '#/' }, h('div.brand-mark', '♞'), h('span.brand-text', 'Chess', h('b', 'Coach'))),
-    h('nav.side-nav', { 'aria-label': 'Main' }, ...NAV.map(item), h('div.nav-group', 'Middlegame'), item({ id: 'lab', label: 'Middlegame Lab', icon: 'bulb', hash: '#/train/lab' }), h('div.nav-group', 'You'), item({ id: 'profile', label: 'Settings', icon: 'user', hash: '#/profile' })),
+    h('nav.side-nav', { 'aria-label': 'Main' }, ...NAV.map(item), h('div.nav-group', 'Course'), item({ id: 'fundamentals', label: 'Fundamentals', icon: 'award', hash: '#/learn/fundamentals' }), h('div.nav-group', 'Middlegame'), item({ id: 'lab', label: 'Middlegame Lab', icon: 'bulb', hash: '#/train/lab' }), h('div.nav-group', 'You'), item({ id: 'profile', label: 'Settings', icon: 'user', hash: '#/profile' })),
     h('div.side-foot', h('div#side-rating'), h('div#side-install')),
   );
   bot.replaceChildren(...NAV.map(mobileItem));
@@ -96,8 +96,9 @@ function refreshChrome() {
 function setActive(page) {
   const section = SECTION[page] || page;
   const inLab = location.hash.startsWith('#/train/lab');
+  const inFund = location.hash.startsWith('#/learn/fundamentals');
   document.body.dataset.page = page;
-  document.querySelectorAll('.nav-item').forEach((n) => { const on = inLab && n.closest('.sidebar') ? n.dataset.id === 'lab' : n.dataset.id === section; n.classList.toggle('active', on); if (on) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); });
+  document.querySelectorAll('.nav-item').forEach((n) => { const on = inLab && n.closest('.sidebar') ? n.dataset.id === 'lab' : inFund && n.closest('.sidebar') ? n.dataset.id === 'fundamentals' : n.dataset.id === section; n.classList.toggle('active', on); if (on) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); });
   const sub = $('#subnav');
   if (sub) sub.replaceChildren(...(SUBNAV[section] || []).map(([id, label, hash]) => h('a', { href: hash, class: id === page ? 'active' : '' }, label)));
 }

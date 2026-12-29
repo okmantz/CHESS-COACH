@@ -1,0 +1,45 @@
+/* Learn > Fundamentals */
+.fund { display: flex; flex-direction: column; gap: 12px; }
+.fund .card { margin: 0; }
+.fund-body { display: flex; flex-direction: column; gap: 12px; }
+.fund-hero { display: flex; flex-direction: column; gap: 10px; }
+.fund-next { display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: var(--surface-2); border-radius: var(--radius); }
+.fund-next .grow, .fund-row .grow, .fund-unit-head .grow { display: flex; flex-direction: column; min-width: 0; }
+.fund-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border-soft); color: var(--text); text-decoration: none; }
+.fund-row:hover b { text-decoration: underline; }
+.fund-unit { display: flex; flex-direction: column; gap: 6px; }
+.fund-unit-head { display: flex; align-items: center; gap: 12px; color: var(--text); text-decoration: none; }
+.fund-unit-ic { font-size: 26px; line-height: 1; }
+.fund-badge { flex: none; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 99px; background: var(--surface-3); color: var(--muted); white-space: nowrap; }
+.fund-badge.l2 { color: var(--info); }
+.fund-badge.l3 { color: var(--good); }
+.fund-badge.l4 { color: var(--gold); }
+.fund-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.fund-steps { margin: 6px 0 12px; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.fund-fb { display: flex; flex-direction: column; gap: 10px; }
+.fund-fb .say b { display: block; }
+.fund-block { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.fund-facts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 14px; }
+.fund-facts li { padding-left: 10px; border-left: 3px solid var(--border); }
+.fund-facts li.good { border-left-color: var(--good); }
+.fund-facts li.bad { border-left-color: var(--bad); }
+.fund-prompt { font-weight: 600; margin: 8px 0 0; }
+.fund-options { display: flex; flex-direction: column; gap: 8px; }
+.fund-options .btn.right { outline: 2px solid var(--good); opacity: 1; }
+.fund-options .btn.wrong { outline: 2px solid var(--bad); opacity: 1; }
+.fund-actions { flex-wrap: wrap; align-items: center; }
+
+/* Teacher: move navigation and the variation tree */
+.tc-nav { display: flex; align-items: center; gap: 6px; margin-top: 6px; justify-content: center; flex-wrap: wrap; }
+.tc-nav .btn { min-width: 40px; min-height: 36px; }
+.tc-turn { font-size: .82rem; color: var(--muted); margin-left: 4px; }
+.tc-tree { background: var(--surface); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.tc-moves { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; max-height: 110px; overflow-y: auto; }
+.tc-moves .mchip { border: 0; background: var(--surface-2); color: var(--text); border-radius: 6px; padding: 3px 7px; font: inherit; font-size: .86rem; cursor: pointer; }
+.tc-moves .mchip i { font-style: normal; color: var(--muted); margin-right: 2px; }
+.tc-moves .mchip.active { background: var(--good); color: #10200a; }
+.tc-moves .mchip.active i { color: inherit; }
+.tc-paren { color: var(--faint); }
+.tc-tools { flex-wrap: wrap; align-items: center; }
+.tc-auto { display: inline-flex; align-items: center; gap: 4px; font-size: .84rem; color: var(--muted); }
+@media (max-width: 959px) { body.in-learn .tc-page .learn-layout .board-box { width: min(100%, max(220px, calc(100svh - 430px))); } }

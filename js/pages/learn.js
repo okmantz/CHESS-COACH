@@ -24,10 +24,12 @@ import { MASTERS, masterById as grandmasterById } from '../data/masters.js';
 import { repertoireStatus } from '../myrep.js';
 import { endgameShuffle } from '../learn/shuffle.js';
 import * as Prep from '../prep.js';
+import { fundamentalsPage } from '../learn/fundamentals.js';
+import { courseProgressValue } from '../fundplan.js';
 import '../lessons.js';
 
 const SECTIONS = [
-  ['basics', 'Basics', '🎓'], ['tactics', 'Tactics', '⚔️'], ['strategy', 'Strategy', '🧠'], ['openings', 'Openings', '📖'], ['masters', 'Grandmasters', '👑'],
+  ['fundamentals', 'Fundamentals', '🧱'], ['basics', 'Basics', '🎓'], ['tactics', 'Tactics', '⚔️'], ['strategy', 'Strategy', '🧠'], ['openings', 'Openings', '📖'], ['masters', 'Grandmasters', '👑'],
   ['middlegames', 'Middlegames', '🧭'], ['endgames', 'Endgames', '🏁'], ['glossary', 'Glossary', '📚'],
 ];
 
@@ -42,6 +44,11 @@ export default async function learnPage(view, ctx) {
   const frac = (list, t) => (list.length ? list.filter((x) => done(t, x.id)).length / list.length : 0);
 
   if (!track) { root.append(learnNav(null), hub()); return; }
+  if (track === 'fundamentals') {
+    if (!id) root.append(learnNav('fundamentals'));
+    teardown = fundamentalsPage(root, ctx, id);
+    return () => teardown();
+  }
   if (track === 'basics') {
     const l = id && basicById(id);
     if (l) { const k = BASICS.indexOf(l); const nx = BASICS[k + 1]; teardown = lessonPlayer(root, ctx, { track: 'basics', lesson: l, back: toHub('basics'), backLabel: 'How to play', nextLesson: nx ? { name: nx.name, href: `#/learn/basics/${nx.id}` } : null }); return () => teardown(); }
@@ -193,6 +200,9 @@ export default async function learnPage(view, ctx) {
     const total = STRATEGY.length + BASICS.length + TACTICS.length + ENDGAMES.length + MIDDLEGAMES.length + OPENINGS.length;
     const main = h('div',
       resumeCard(),
+      h('a.card.click.hero-card', { href: '#/learn/fundamentals' },
+        h('div.row.nowrapr', h('div.course-icon.big', '🧱'), h('div.grow', h('div.eyebrow', 'Five-video course'), h('h2', { style: { margin: '2px 0 4px' } }, 'Chess Fundamentals'), h('div.small.muted.hero-text', 'Undefended pieces, coordination, typical mistakes, pawn play and trades. Drill each skill until it sticks.')), h('span.btn.primary.hero-btn', courseProgressValue(store.get()) > 0 ? 'Continue' : 'Begin', icon('right', 16))),
+        h('div.mt', progress(courseProgressValue(store.get()), { height: 6 }))),
       h('a.card.click.hero-card', { href: nextBasic ? `#/learn/basics/${nextBasic.id}` : '#/learn/basics' },
         h('div.row.nowrapr', h('div.course-icon.big', '🎓'), h('div.grow', h('div.eyebrow', bs >= 1 ? 'Course complete' : bs > 0 ? 'Continue' : 'Start here'), h('h2', { style: { margin: '2px 0 4px' } }, 'How to Play Chess'), h('div.small.muted.hero-text', 'New to chess? A step-by-step course from how the pieces move to the three golden rules: control the centre, develop your pieces, connect your rooks.')), h('span.btn.primary.hero-btn', bs > 0 ? 'Continue' : 'Begin', icon('right', 16))),
         h('div.mt', progress(bs, { height: 6 })), h('div.xs.muted.mt-s', `${BASICS.filter((b) => done('basics', b.id)).length} of ${BASICS.length} lessons`)),

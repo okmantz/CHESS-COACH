@@ -1,3 +1,25 @@
+# Chess Coach update 8: Chess Fundamentals course, both sides in Teacher
+
+Unzip at the root of the repo and let it replace the files.
+
+## Fundamentals (Learn, Train, and the sidebar on desktop)
+- Five units after John Bartholomew's Chess Fundamentals videos: undefended pieces, coordination, typical mistakes, pawn play, trades. 27 skills.
+- Each skill: lesson, worked example, practice with hints, a 10-position test (8 to pass), and a short game where every move is checked.
+- Feedback on every move, right or wrong: the verdict, what the move changed, their best reply, the better move and the habit.
+- Passing a test again on a later day masters the skill. Missed positions come back.
+- Practice leans to your weak spots: drill results, mistakes from your reviewed games, a placement check and Smart practice.
+- The lesson text and positions are written for this app around each video's theme. They are not transcripts.
+
+## Teacher
+- Move the pieces for both sides. Every move is kept in a variation tree and gets a verdict.
+- "I think mine is better" searches your move and the engine's much deeper and says which is stronger.
+- Best moves here, engine move for either side, an optional auto-reply, back and forward, flip.
+- Lines the coach shows (Teacher and Play with Coach) can be left at any step: play your own move and it is checked.
+
+## Files
+New: js/fundcoach.js, js/fundplan.js, js/data/fundamentals.js, js/data/fundbank.js, js/learn/fundamentals.js, js/vartree.js, css/fundamentals.css, scripts/gen-fundbank.mjs, scripts/merge-fundbank.mjs, tests/fundamentals.test.mjs, tests/vartree.test.mjs.
+Changed: js/pages/teacher.js, js/talkcoach.js, js/pages/learn.js, js/pages/train.js, js/app.js, js/store.js, index.html, README.md, CHANGES.md, sw.js.
+
 # Chess Coach update 7: premoves, player portraits, visual polish
 
 Unzip at the root of the repo and let it replace the files.

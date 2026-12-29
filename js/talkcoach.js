@@ -18,6 +18,7 @@ import { linkSquares } from './whyui.js';
 import { phaseOf } from './themes.js';
 import { parseReply, analyzeReply, replyText, replyOptionsFor, play as playLine } from './replies.js';
 import { freeCaptures, whyNotTake, whyNotTakeText } from './moveidea.js';
+import { legalTargetsFor, checkSquare, engineSafe } from './chessutil.js';
 
 const QUICK = { depth: 15, movetime: 1800 };
 const DEEP = { depth: 21, movetime: 5500 };
@@ -35,7 +36,8 @@ const DEEP = { depth: 21, movetime: 5500 };
  * @param o.ply         () => number                  half-moves played so far
  */
 export function createTalk(o) {
-  const { board, getFen, me, say, settings } = o;
+  const { board, getFen, say, settings } = o;
+  let me = o.me;                       // the side you are speaking for; the Teacher switches it as you explore both sides
   const cache = new Map();            // fen -> Promise<{lines}>
   let askFirst = false;
   let previewing = false;
@@ -77,32 +79,85 @@ export function createTalk(o) {
   }
   const arrowOf = (uci, color, extra = {}) => (uci ? { from: uci.slice(0, 2), to: uci.slice(2, 4), color, ...extra } : null);
 
-  /** Step through a line on the board without touching the game. */
+  /**
+   * Step through a line on the board without touching the game. You can leave the line at any step: move a piece for
+   * EITHER side and the coach checks your move against the one in the line, then shows how it goes on.
+   */
   function preview(fen, ucis, label) {
-    const fens = [fen];
-    const sans = [];
-    const c = new Chess(fen);
-    for (const u of ucis.slice(0, 10)) { try { const m = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); sans.push(m.san); fens.push(c.fen()); } catch (e) { break; } }
+    let line = ucis.slice(0, 10);
+    let fens = [], sans = [];
+    const build = () => {
+      const c = new Chess(fen);
+      fens = [fen]; sans = [];
+      for (const u of line) { try { const m = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); sans.push(m.san); fens.push(c.fen()); } catch (e) { break; } }
+      line = line.slice(0, sans.length);
+    };
+    build();
     if (!sans.length) return;
     previewing = true;
-    board.setInteractive(false);
-    let i = 0;
+    let i = 0, asked = 0, note = null;
+    const prevBoard = { canSelect: board.o.canSelect, legalTargets: board.o.legalTargets, onMove: board.o.onMove, interactive: board.o.interactive };
     const box = h('div.talk-preview');
     const show = () => {
-      const u = ucis[i - 1];
-      board.setPosition(fens[i], { lastMove: u ? { from: u.slice(0, 2), to: u.slice(2, 4) } : null, animate: false });
-      board.setArrows(i < sans.length && arrowsOn() ? [arrowOf(ucis[i], i % 2 === 0 ? COL.best : COL.reply, { opacity: 0.75, dash: i % 2 === 1 })] : []);
+      const u = line[i - 1];
+      board.setPosition(fens[i], { lastMove: u ? { from: u.slice(0, 2), to: u.slice(2, 4) } : null, animate: false, check: checkSquare(new Chess(fens[i])) });
+      board.setInteractive(true);
+      board.setArrows(i < sans.length && arrowsOn() ? [arrowOf(line[i], i % 2 === 0 ? COL.best : COL.reply, { opacity: 0.75, dash: i % 2 === 1 })] : []);
       const startNo = +fen.split(' ')[5], startW = fen.split(' ')[1] === 'w';
-      box.replaceChildren(
+      box.replaceChildren(...[
         h('div.row.tight', h('b', label), h('span.grow'), h('span.xs.muted', i === 0 ? 'Start' : `${i}/${sans.length}`)),
         h('div.talk-line', sans.map((s, k) => {
           const ply = k + (startW ? 0 : 1);
           const no = startNo + Math.floor(ply / 2);
           return h('span.mchip', { class: k === i - 1 ? 'active' : '', onclick: () => { i = k + 1; show(); } }, ply % 2 === 0 ? h('i', `${no}.`) : (k === 0 ? h('i', `${no}…`) : null), s);
         })),
-        row(btn('', () => { i = Math.max(0, i - 1); show(); }, '', 'left'), btn('', () => { i = Math.min(sans.length, i + 1); show(); }, '', 'right'), h('span.grow'), btn('Back to game', end, 'primary', 'undo')));
+        note,
+        h('p.xs.muted', 'Think there is something better? Move a piece for either side and I will check it.'),
+        row(btn('', () => { i = Math.max(0, i - 1); show(); }, '', 'left'), btn('', () => { i = Math.min(sans.length, i + 1); show(); }, '', 'right'), h('span.grow'), btn('Back to game', end, 'primary', 'undo'))].filter(Boolean));
     };
-    const end = () => { if (!previewing) return; previewing = false; box.closest('.say') ? box.closest('.say').classList.add('done') : null; box.replaceChildren(h('span.xs.muted', 'Line closed.')); o.restore(); };
+    /** Your own move at step i, for whichever side is to move there. */
+    async function deviate(uci) {
+      const at = i, from = fens[at], was = line[at] || null;
+      if (was === uci) { note = null; i = at + 1; show(); return; }
+      const mover = from.split(' ')[1], side = mover === 'w' ? 'White' : 'Black';
+      line = [...line.slice(0, at), uci]; build();
+      if (line.length <= at) return;
+      const mine = sans[at], my = ++asked;
+      note = h('p.small', `Checking ${mine} for ${side}…`);
+      i = at + 1; show();
+      if (!engineSafe(fens[i]) || new Chess(fens[i]).isGameOver()) { note = h('p.small', h('b', `${mine}: `), new Chess(fens[i]).isCheckmate() ? 'checkmate.' : 'that ends the game.'); show(); return; }
+      let mineLine = null, other = null;
+      try {
+        const e = await engine();
+        mineLine = (await e.go({ fen: from, multipv: 1, searchmoves: [uci], depth: 18, movetime: 2500 })).lines[0];
+        other = (await e.go({ fen: from, multipv: 1, ...(was ? { searchmoves: [was] } : {}), depth: 18, movetime: 2500 })).lines[0];
+      } catch (err) { mineLine = null; }
+      if (!previewing || my !== asked) return;
+      if (!mineLine || !other) { note = h('p.small', 'My engine is busy. Try that move again in a moment.'); show(); return; }
+      const otherSan = san(from, other.pv[0]);
+      const same = other.pv[0] === uci;
+      const worse = same ? 0 : effectiveLoss(other.white, mineLine.white, mover).loss;
+      const better = same ? 0 : effectiveLoss(mineLine.white, other.white, mover).loss;
+      const verdictText = same ? `${mine} is my choice for ${side} too.`
+        : better > 2.5 ? `You are right: ${mine} is better for ${side} than ${otherSan}${was ? ', the move in my line' : ''}.`
+          : worse <= 2.5 ? `${mine} is just as good as ${otherSan}.`
+            : `${otherSan} is stronger than ${mine} for ${side}.`;
+      note = h(`div.say.${same || better > 2.5 || worse <= 2.5 ? 'good' : 'warn'}`, h('b', verdictText), h('div.small', `After ${mine} ${evalWords(mineLine.white, me)}.${same ? '' : ` After ${otherSan} ${evalWords(other.white, me)}.`}`), h('div.xs.muted', `Line: ${pvToSan(from, mineLine.pv, 7)}`));
+      line = [...line.slice(0, at), ...mineLine.pv.slice(0, 8)]; build();
+      show();
+    }
+    board.o.canSelect = (sq) => { const c = new Chess(fens[i]); const piece = c.get(sq); return !!piece && piece.color === c.turn(); };
+    board.o.legalTargets = (sq) => legalTargetsFor(new Chess(fens[i]), sq);
+    board.o.onMove = (m) => { deviate(m.from + m.to + (m.promotion || '')); return true; };
+    const end = () => {
+      if (!previewing) return;
+      previewing = false; asked++;
+      board.o.canSelect = prevBoard.canSelect; board.o.legalTargets = prevBoard.legalTargets; board.o.onMove = prevBoard.onMove;
+      board.setInteractive(!!prevBoard.interactive);
+      box.closest('.say') ? box.closest('.say').classList.add('done') : null;
+      box.replaceChildren(h('span.xs.muted', 'Line closed.'));
+      o.restore();
+    };
     box._end = end;
     activePreview && activePreview._end && activePreview._end();
     activePreview = box;
@@ -487,6 +542,8 @@ export function createTalk(o) {
     discussMove,
     onMyTurn,
     endPreview,
-    destroy() { alive = false; cache.clear(); },
+    /** Speak for the other colour (the Teacher, when you explore their moves). */
+    setSide(c) { if (c !== me) { me = c; lastTalk = null; focus = null; lastPlanFamily = null; } },
+    destroy() { endPreview(); alive = false; cache.clear(); },
   };
 }

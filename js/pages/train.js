@@ -92,6 +92,7 @@ function hubView() {
     group('endgame', 325, 'Endgames',
       row('#/learn/endgames', 'award', 'Endgames', 'Mates, pawn and rook endings')),
     group('study', 45, 'Study and test',
+      row('#/learn/fundamentals', 'award', 'Chess Fundamentals', 'The five-video course: learn, drill and test each skill'),
       row('#/learn/masters', 'award', 'Play like a grandmaster', 'Their rules and best games'),
       row('#/prep', 'trophy', 'Tournament prep', 'Get ready for an event'),
       row('#/program', 'trend', 'Level test and road plan', 'Measure every skill'),
