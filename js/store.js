@@ -50,6 +50,9 @@ export function defaults() {
 
 function merge(base, extra) {
   for (const k of Object.keys(extra || {})) {
+    // a value of the wrong kind (damaged or hand-edited data) keeps the default instead of crashing the app later
+    if (Array.isArray(base[k]) && !Array.isArray(extra[k])) continue;
+    if (base[k] && typeof base[k] === 'object' && !Array.isArray(base[k]) && (!extra[k] || typeof extra[k] !== 'object')) continue;
     if (extra[k] && typeof extra[k] === 'object' && !Array.isArray(extra[k]) && base[k] && typeof base[k] === 'object' && !Array.isArray(base[k])) merge(base[k], extra[k]);
     else base[k] = extra[k];
   }
@@ -62,6 +65,7 @@ export function load() {
   try { raw = localStorage.getItem(KEY); } catch (e) { memoryFallback = true; }
   state = defaults();
   if (raw) { try { merge(state, JSON.parse(raw)); } catch (e) { console.warn('Could not parse saved data', e); } }
+  if (!/^#[0-9a-f]{6}$/i.test(state.profile.color)) state.profile.color = defaults().profile.color;
   // one-time migration: board coordinates (a-h, 1-8) are always shown unless the player switches them off again
   if (state.settings.coordsV2 !== true) { state.settings.coords = true; state.settings.coordsV2 = true; }
   // migration: these four courses were rebuilt (they were teaching the wrong opening), so progress saved against the old
@@ -88,8 +92,11 @@ function persist() {
   const write = () => localStorage.setItem(KEY, JSON.stringify(state));
   try { write(); } catch (e) {
     // quota: strip stored reviews from the oldest games until it fits
-    for (const g of [...state.games].reverse()) {
-      if (g.review) { delete g.review; try { write(); return; } catch (er) { /* keep trimming */ } }
+    // oldest first, ten at a time: rewriting megabytes after every single deletion would freeze the screen
+    const reviewed = state.games.filter((g) => g.review).reverse();
+    for (let i = 0; i < reviewed.length; i += 10) {
+      reviewed.slice(i, i + 10).forEach((g) => delete g.review);
+      try { write(); return; } catch (er) { /* keep trimming */ }
     }
     try { state.mistakes = state.mistakes.slice(-300); write(); } catch (er) { console.warn('Storage full', er); memoryFallback = true; }
   }

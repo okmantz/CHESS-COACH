@@ -127,7 +127,7 @@ async function route() {
     cleanup = typeof res === 'function' ? res : null;
   } catch (err) {
     console.error(err);
-    view.replaceChildren(h('div.page', h('div.card', h('h2', 'Something went wrong'), h('p.muted', String(err && err.message || err)), h('a.btn', { href: '#/' }, 'Back to home'))));
+    view.replaceChildren(h('div.page', h('div.card', h('h2', 'Something went wrong'), h('p.muted', String(err && err.message || err)), h('div.row', h('button.btn.primary', { onclick: () => location.reload() }, 'Try again'), h('a.btn', { href: '#/' }, 'Back to home')))));
   }
 }
 
@@ -174,15 +174,25 @@ app.install = async () => {
   return false;
 };
 
+const idle = (fn, timeout) => (window.requestIdleCallback ? requestIdleCallback(() => fn(), { timeout }) : setTimeout(fn, timeout / 2));
+
 function boot() {
   store.load();
   applyTheme();
   renderChrome();
-  store.subscribe(() => { applyTheme(); refreshChrome(); });
+  // several saves in a row repaint the header once
+  let repaint = false;
+  store.subscribe(() => { if (repaint) return; repaint = true; queueMicrotask(() => { repaint = false; applyTheme(); refreshChrome(); }); });
   window.addEventListener('hashchange', route);
-  route().then(() => { const sp = $('#splash'); sp.classList.add('out'); setTimeout(() => sp.remove(), 400); onboarding(); });
-  setupOffline();
-  // warm the engine in the background so first use is instant
-  setTimeout(() => getEngine().catch(() => {}), 1200);
+  route().then(() => {
+    window.ccBooted = true;
+    try { sessionStorage.removeItem('cc.repaired'); } catch (e) { /* private mode */ }
+    const sp = $('#splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); }
+    onboarding();
+    // the offline download and the engine wait until the first screen is up, so they never slow it down
+    idle(setupOffline, 1500);
+    idle(() => getEngine().catch(() => {}), 4000);
+  });
+  window.addEventListener('offline', () => toast("You're offline. Everything except game import still works."));
 }
-boot();
+try { boot(); } catch (e) { console.error(e); if (window.ccFail) window.ccFail(); }

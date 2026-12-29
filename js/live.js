@@ -23,6 +23,7 @@ import { createRecorder } from './gamelog.js';
 
 const FILES = 'abcdefgh';
 const MAX_DEPTH = 22;
+const MAX_MS = 8000;       // then the processor is left alone
 /** Engine lines shallower than this are rough guesses (they change a lot while the search deepens), so they are not shown as advice. */
 const MIN_SHOW = 13;
 const NOTABLE = ['brilliant', 'great', 'inaccuracy', 'mistake', 'blunder'];
@@ -301,7 +302,7 @@ export function liveBoard(view, ctx, { fen = null, setup = false, back = null } 
     };
     try {
       const res = await engine.go({
-        fen: f, depth: MAX_DEPTH, multipv: Math.max(nLines, 3),
+        fen: f, depth: MAX_DEPTH, movetime: MAX_MS, multipv: Math.max(nLines, 3),
         onInfo: (info, all) => {
           if (my !== token || !alive) { stopEngine(); return; }
           const now = performance.now();

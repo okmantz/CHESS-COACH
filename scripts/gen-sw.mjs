@@ -6,6 +6,22 @@ import crypto from 'node:crypto';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const skip = new Set(['.git', '.github', 'node_modules', 'scripts', 'tests', 'sw.js']);
+// A build with a missing file must never ship: the offline copy would keep the broken app on the device.
+const IMPORT = /(?:^\s*(?:import|export)\s+(?:[^'";]*?\sfrom\s+)?|\bimport\(\s*)['"](\.[^'"$]+)['"]/gm;
+const importsOf = (f, re = IMPORT) => [...fs.readFileSync(path.join(root, f), 'utf8').matchAll(re)].map((m) => path.posix.join(path.posix.dirname(f), m[1]));
+const jsFiles = (d) => fs.readdirSync(path.join(root, d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? jsFiles(`${d}/${e.name}`) : e.name.endsWith('.js') ? [`${d}/${e.name}`] : []));
+const missing = jsFiles('js').flatMap((f) => importsOf(f).filter((t) => !fs.existsSync(path.join(root, t))).map((t) => `${f} -> ${t}`));
+if (missing.length) { console.error('Missing files, build stopped:\n' + missing.join('\n')); process.exit(1); }
+
+// Tell the browser about the startup files up front, so they download together instead of one import level at a time.
+const STATIC = /^\s*(?:import|export)\s+(?:[^'";]*?\sfrom\s+)?['"](\.[^'"]+)['"]/gm;
+const boot = new Set();
+(function follow(f) { if (boot.has(f)) return; boot.add(f); importsOf(f, STATIC).forEach(follow); })('js/app.js');
+(function follow(f) { if (boot.has(f)) return; boot.add(f); importsOf(f, STATIC).forEach(follow); })('js/pages/home.js');
+const indexPath = path.join(root, 'index.html');
+const links = [...boot].sort().map((f) => `  <link rel="modulepreload" href="${f}">\n`).join('');
+fs.writeFileSync(indexPath, fs.readFileSync(indexPath, 'utf8').replace(/(<!-- preload:start -->\n)[\s\S]*?(  <!-- preload:end -->)/, (_, a, b) => a + links + b));
+
 const files = [];
 (function walk(dir) {
   for (const f of fs.readdirSync(dir)) {
@@ -42,11 +58,29 @@ async function precache() {
       }
     }
   };
-  await Promise.all(Array.from({ length: 6 }, async () => { while (queue.length) await one(queue.shift()); }));
+  await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) await one(queue.shift()); }));
 }
-self.addEventListener('install', (e) => e.waitUntil(precache()));
+// A working page answers 'alive' and keeps control of when to update. A page stuck on a broken copy cannot answer,
+// so the new build takes over by itself.
+async function pagesAreStuck() {
+  const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  if (!pages.length) return false;
+  const answers = await Promise.all(pages.map((page) => new Promise((resolve) => {
+    const ch = new MessageChannel();
+    const t = setTimeout(() => resolve(false), 4000);
+    ch.port1.onmessage = () => { clearTimeout(t); resolve(true); };
+    page.postMessage('cc-ping', [ch.port2]);
+  })));
+  return !answers.some(Boolean);
+}
+let takingOver = false;
+self.addEventListener('install', (e) => e.waitUntil(precache().then(async () => { if (await pagesAreStuck()) { takingOver = true; await self.skipWaiting(); } })));
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('chesscoach-') && k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('chesscoach-') && k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()).then(async () => {
+    // pages that could not answer are reloaded onto this build (games in progress are saved after every move)
+    if (!takingOver) return;
+    for (const page of await self.clients.matchAll({ type: 'window' })) page.navigate(page.url).catch(() => {});
+  }));
 });
 self.addEventListener('message', (e) => {
   if (e.data === 'skip') self.skipWaiting();
@@ -59,13 +93,17 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return;
-  e.respondWith(caches.open(VERSION).then(async (c) => {
-    const hit = await c.match(req, { ignoreSearch: true });
-    if (hit) return hit;
+  e.respondWith((async () => {
+    let c = null;
+    try {
+      c = await caches.open(VERSION);
+      const hit = await c.match(req, { ignoreSearch: true });
+      if (hit) return hit;
+    } catch (err) { /* damaged or blocked storage: use the network */ }
     try { return await fetch(req); } catch (err) {
-      return (req.mode === 'navigate' && (await c.match('./'))) || Response.error();
+      return (req.mode === 'navigate' && c && (await c.match('./'))) || Response.error();
     }
-  }));
+  })());
 });
 `;
 fs.writeFileSync(path.join(root, 'sw.js'), sw);

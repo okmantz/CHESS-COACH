@@ -48,7 +48,9 @@ export default async function profilePage(view, ctx) {
             h('div.row', h('button.btn', { onclick: () => download(`chess-coach-backup-${store.today()}.json`, store.exportJson(), 'application/json') }, icon('download', 16), 'Export'),
               h('button.btn', { onclick: async () => { const f = await pickFile('.json'); if (!f) return; try { store.importJson(await readFile(f)); toast('Backup restored', 'good'); draw(); } catch (e) { toast('That file is not a Chess Coach backup', 'bad'); } } }, icon('upload', 16), 'Import'),
               h('button.btn.danger', { onclick: async () => { if (await confirmDialog('Erase ALL games, ratings and progress on this device?', { ok: 'Erase everything', danger: true })) { store.resetAll(); toast('Everything erased'); location.hash = '#/'; location.reload(); } } }, icon('trash', 16), 'Erase'))),
-          h('div.card', h('div.card-title', 'Offline'), offlineLine()),
+          h('div.card', h('div.card-title', 'Offline'), offlineLine(),
+            h('p.small.muted', 'If the app acts strangely, download a fresh copy. Your games and progress are kept.'),
+            h('button.btn.small', { onclick: () => { store.flush(); Promise.resolve(window.ccRepair && window.ccRepair()).catch(() => toast('Connect to the internet first.')); } }, 'Repair app')),
           h('div.card', h('div.card-title', 'Install as an app'), ctx.app.installed ? h('p.small.muted', 'Chess Coach is installed on this device. ✓') : h('div', h('p.small.muted', 'Add it to your home screen for a full-screen, offline-ready app.'), h('button.btn.primary', { onclick: async () => { if (!(await ctx.app.install())) toast('iPhone/iPad: tap Share → Add to Home Screen. Android/desktop: use the browser menu → Install app.'); } }, icon('download', 16), 'Install'))),
           h('div.card.small.muted', h('b', 'Credits'), h('div', 'Engine: Stockfish (GPL-3.0) via Stockfish.js WASM build. Rules: chess.js (BSD). Pieces: cburnett (CC BY-SA 3.0). The coach is rule-based and powered by Stockfish evaluations — it is not a language model.'))) : null);
   };

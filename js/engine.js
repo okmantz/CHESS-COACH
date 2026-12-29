@@ -2,14 +2,12 @@
 // Transport-agnostic so the very same code runs in the browser (Web Worker)
 // and in Node (child process) for the offline content-generation scripts / tests.
 
-/** A bigger transposition table makes the search stronger at the same depth; scale it to what the device can spare. */
+/** Transposition table in MB. Kept small on purpose: the app's searches are short, and a big table makes the computer lag. */
 function browserHash() {
   try {
-    const mem = typeof navigator !== 'undefined' && navigator.deviceMemory;
-    if (mem) return mem >= 8 ? 256 : mem >= 4 ? 128 : 64;
-    const phone = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-    return phone ? 64 : 128;
-  } catch (e) { return 64; }
+    const mem = (typeof navigator !== 'undefined' && navigator.deviceMemory) || 4;
+    return mem >= 8 ? 64 : mem >= 4 ? 32 : 16;
+  } catch (e) { return 16; }
 }
 
 export class Engine {

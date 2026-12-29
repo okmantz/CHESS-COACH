@@ -94,14 +94,18 @@ export default async function home(view, ctx) {
       h('div.td-col', lab, tiles, rows.length || known ? focusPanel : null))));
 
   // games the coach has not looked at yet are reviewed here, so the plan reflects them without another tap
-  const waiting = unstudied(2);
+  const waiting = unstudied(1);
   if (!waiting.length || !ctx || !ctx.engine) return undefined;
-  let alive = true;
-  const status = h('div.td-meta', 'Studying your latest game…');
-  plan.querySelector('.td-next').append(status);
-  studyGames(ctx, waiting, { shouldStop: () => !alive, onProgress: (p) => { status.textContent = `Studying your latest game… ${Math.round(p * 100)}%`; } })
-    .then(() => { if (alive) home(view, null); })
-    .catch(() => { status.remove(); });
-  return () => { alive = false; };
+  let alive = true, status = null;
+  // wait until you have settled on this screen, and never start in a hidden tab
+  const wait = setTimeout(() => {
+    if (!alive || document.hidden) return;
+    status = h('div.td-meta', 'Studying your latest game…');
+    plan.querySelector('.td-next').append(status);
+    studyGames(ctx, waiting, { shouldStop: () => !alive, onProgress: (p) => { status.textContent = `Studying your latest game… ${Math.round(p * 100)}%`; } })
+      .then(() => { if (alive) home(view, null); })
+      .catch(() => { status.remove(); });
+  }, 5000);
+  return () => { alive = false; clearTimeout(wait); };
 }
 

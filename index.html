@@ -24,6 +24,119 @@
   <link rel="stylesheet" href="css/fundamentals.css">
   <link rel="stylesheet" href="css/redesign.css">
   <title>Chess Coach</title>
+  <script>
+  // Boot guard. A plain script on purpose: it still runs when the app's own code cannot.
+  (function () {
+    var failed = false;
+    function splash() { return document.getElementById('splash'); }
+    // Clears only the downloaded app files. Games and progress live in localStorage and are not touched.
+    function repair() {
+      return fetch('sw.js?ping=' + Date.now(), { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error(r.status);
+        var jobs = [];
+        if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistration().then(function (g) { return g && g.unregister(); }));
+        if (window.caches) jobs.push(caches.keys().then(function (k) { return Promise.all(k.filter(function (n) { return n.indexOf('chesscoach-') === 0; }).map(function (n) { return caches.delete(n); })); }));
+        return Promise.all(jobs).then(function () { location.reload(); });
+      });
+    }
+    window.ccRepair = repair;
+    function panel(title) {
+      var s = splash();
+      if (!s || window.ccBooted || document.getElementById('boot-help')) return;
+      var box = document.createElement('div');
+      box.id = 'boot-help';
+      box.style.cssText = 'position:absolute;left:16px;right:16px;bottom:8vh;margin:auto;max-width:420px;text-align:center';
+      box.innerHTML = '<p><b></b></p><p style="opacity:.75">Your games and progress stay on this device.</p><button type="button" class="btn primary">Repair and reload</button> <button type="button" class="btn">Just reload</button>';
+      box.querySelector('b').textContent = title;
+      var b = box.querySelectorAll('button');
+      b[0].onclick = function () { repair().catch(function () { box.querySelector('b').textContent = 'No connection. Reconnect, then try again.'; }); };
+      b[1].onclick = function () { location.reload(); };
+      s.appendChild(box);
+    }
+    function fail() {
+      if (window.ccBooted || failed) return;
+      failed = true;
+      var tried = true;
+      try { tried = !!sessionStorage.getItem('cc.repaired'); sessionStorage.setItem('cc.repaired', '1'); } catch (e) {}
+      if (tried) panel('Chess Coach could not start.');
+      else repair().catch(function () { panel('Chess Coach could not start.'); });
+    }
+    window.ccFail = fail;
+    window.addEventListener('error', function (e) {
+      var t = e.target;
+      if (t && t.tagName === 'SCRIPT') fail();
+      else if (t === window && /SyntaxError|does not provide an export|import/i.test(String(e.message))) fail();
+    }, true);
+    window.addEventListener('unhandledrejection', function (e) { if (/module|import/i.test(String(e.reason))) fail(); });
+    setTimeout(function () { panel('This is taking longer than usual.'); }, 10000);
+    if (navigator.serviceWorker) {
+      // a newer build asks whether this page is working; a failed page stays quiet so the new build can take over
+      navigator.serviceWorker.addEventListener('message', function (e) { if (e.data === 'cc-ping' && !failed && e.ports[0]) e.ports[0].postMessage('alive'); });
+      if (navigator.serviceWorker.startMessages) navigator.serviceWorker.startMessages();
+      navigator.serviceWorker.addEventListener('controllerchange', function () { if (failed) location.reload(); });
+    }
+  })();
+  </script>
+  <!-- preload:start -->
+  <link rel="modulepreload" href="js/adapt.js">
+  <link rel="modulepreload" href="js/analysis.js">
+  <link rel="modulepreload" href="js/app.js">
+  <link rel="modulepreload" href="js/attackcount.js">
+  <link rel="modulepreload" href="js/avatars.js">
+  <link rel="modulepreload" href="js/bot.js">
+  <link rel="modulepreload" href="js/brain.js">
+  <link rel="modulepreload" href="js/calclogic.js">
+  <link rel="modulepreload" href="js/ccta.js">
+  <link rel="modulepreload" href="js/chessutil.js">
+  <link rel="modulepreload" href="js/coach.js">
+  <link rel="modulepreload" href="js/data/academy.js">
+  <link rel="modulepreload" href="js/data/eco.js">
+  <link rel="modulepreload" href="js/data/eco2.js">
+  <link rel="modulepreload" href="js/data/endgames.js">
+  <link rel="modulepreload" href="js/data/fasttrack.js">
+  <link rel="modulepreload" href="js/data/masterclass.js">
+  <link rel="modulepreload" href="js/data/mglab.js">
+  <link rel="modulepreload" href="js/data/middlegames.js">
+  <link rel="modulepreload" href="js/data/openingorder.js">
+  <link rel="modulepreload" href="js/data/openings.js">
+  <link rel="modulepreload" href="js/data/openings2.js">
+  <link rel="modulepreload" href="js/data/openings5.js">
+  <link rel="modulepreload" href="js/data/repertoire.js">
+  <link rel="modulepreload" href="js/data/repertoire2.js">
+  <link rel="modulepreload" href="js/data/strategy.js">
+  <link rel="modulepreload" href="js/data/tactics.js">
+  <link rel="modulepreload" href="js/deepjudge.js">
+  <link rel="modulepreload" href="js/engine-host.js">
+  <link rel="modulepreload" href="js/engine.js">
+  <link rel="modulepreload" href="js/evalmath.js">
+  <link rel="modulepreload" href="js/gamelog.js">
+  <link rel="modulepreload" href="js/icons.js">
+  <link rel="modulepreload" href="js/ideas.js">
+  <link rel="modulepreload" href="js/importer.js">
+  <link rel="modulepreload" href="js/insight.js">
+  <link rel="modulepreload" href="js/judge.js">
+  <link rel="modulepreload" href="js/keylines.js">
+  <link rel="modulepreload" href="js/learn/stageplan.js">
+  <link rel="modulepreload" href="js/miniboard.js">
+  <link rel="modulepreload" href="js/myrep.js">
+  <link rel="modulepreload" href="js/offline.js">
+  <link rel="modulepreload" href="js/openingnotes.js">
+  <link rel="modulepreload" href="js/openingorder.js">
+  <link rel="modulepreload" href="js/pages/home.js">
+  <link rel="modulepreload" href="js/prep.js">
+  <link rel="modulepreload" href="js/program/model.js">
+  <link rel="modulepreload" href="js/rating.js">
+  <link rel="modulepreload" href="js/scope.js">
+  <link rel="modulepreload" href="js/see.js">
+  <link rel="modulepreload" href="js/skins.js">
+  <link rel="modulepreload" href="js/sound.js">
+  <link rel="modulepreload" href="js/store.js">
+  <link rel="modulepreload" href="js/themes.js">
+  <link rel="modulepreload" href="js/thinking.js">
+  <link rel="modulepreload" href="js/ui.js">
+  <link rel="modulepreload" href="js/weakness.js">
+  <link rel="modulepreload" href="vendor/chess.js">
+  <!-- preload:end -->
 </head>
 <body>
   <div id="splash" class="splash"><div class="splash-inner"><div class="brand-mark xl"><span class="pc pc-n"></span></div><div class="splash-name">Chess<b>Coach</b></div><div class="splash-bar"><i></i></div></div></div>

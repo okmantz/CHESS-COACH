@@ -1,3 +1,14 @@
+# Chess Coach update 9: loading fix, offline recovery, lighter on the computer
+
+Unzip at the root of the repo and upload everything in ONE commit.
+
+- Endless loading screen: a broken offline copy now replaces itself, and the loading screen offers "Repair and reload". Progress is never touched.
+- The build stops if a file is missing, so a half-uploaded version cannot be cached.
+- Startup files download together; the offline download and engine start after the first screen.
+- Engine memory 256 MB -> 64 MB at most; live analysis stops after 8 seconds; background game review waits and does one game.
+- Background blur removed. Settings > Data and app has a "Repair app" button. Clearer offline messages.
+- Damaged saved data falls back to defaults instead of crashing.
+
 # Chess Coach update 8: Chess Fundamentals course, both sides in Teacher
 
 Unzip at the root of the repo and let it replace the files.

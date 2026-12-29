@@ -27,7 +27,9 @@ export function recordFromPgn(pgn, user, site) {
 }
 
 async function getText(url, accept) {
-  const res = await fetch(url, accept ? { headers: { Accept: accept } } : undefined);
+  let res;
+  try { res = await fetch(url, accept ? { headers: { Accept: accept } } : undefined); }
+  catch (e) { throw new Error(navigator.onLine ? 'Could not reach the site. Try again in a moment.' : "You're offline. Importing needs a connection."); }
   if (res.status === 404) throw new Error('No account with that username.');
   if (res.status === 429) throw new Error('The site is rate limiting. Wait a minute and try again.');
   if (!res.ok) throw new Error(`The site answered ${res.status}. Try again, or paste a PGN on the Analyze page.`);
