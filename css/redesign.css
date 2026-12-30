@@ -369,3 +369,34 @@ html[data-motion="reduce"] .btn.primary::after { display: none; }
 .bottom-nav { background: var(--surface); }
 .toast { background: var(--surface-3); }
 .start-bar { background: var(--surface); }
+
+/* ---------------------------------------------------------------- small phones and fingers */
+.topbar .theme-btn, .topbar .top-avatar, .topbar .rating-pill { flex: none; }
+.lesson-row .row > .grow, .card.result .row > .grow { min-width: 0; flex: 1 1 0; }
+@media (max-width: 359px) {
+  .topbar .brand-text { display: none; }                  /* the knight mark stays; the three controls fit again */
+  .seg { flex-wrap: wrap; max-width: 100%; }
+  .seg button { flex: 1 1 auto; }
+}
+@media (pointer: coarse) {
+  .subnav a, .learn-chip, .rating-pill, a.back, .back-link, .td-fix, button.chip, summary { min-height: 40px; }
+  .subnav a, .rating-pill, a.back, .back-link, .td-fix { display: inline-flex; align-items: center; }
+  .icon-btn.theme-btn { width: 40px; height: 40px; }
+}
+.opening-card .opening-info { min-width: 0; }
+.opening-card .opening-info > .row > b { min-width: 0; }
+.opening-card .opening-info > .row > .tag { flex: none; }
+@media (max-width: 359px) {
+  .subnav a { padding-inline: 10px; }
+  .opening-card .opening-info > .row { flex-wrap: wrap; gap: 4px; }
+}
+@media (pointer: coarse) {
+  .td-chips a, .tr-themes a, a.chip { min-height: 40px; display: inline-flex; align-items: center; }
+  .page button.back { min-height: 40px; }
+  .tp-date input { min-height: 40px; }
+  .dl-check, .tc-auto { min-height: 40px; }
+  .dl-check input, .tc-auto input { width: 22px; height: 22px; flex: none; }
+}
+@media (max-width: 400px) {
+  body.in-learn .fund .learn-actions .btn { padding-inline: 10px; font-size: .86rem; }
+}

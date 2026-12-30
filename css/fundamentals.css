@@ -43,3 +43,36 @@
 .tc-tools { flex-wrap: wrap; align-items: center; }
 .tc-auto { display: inline-flex; align-items: center; gap: 4px; font-size: .84rem; color: var(--muted); }
 @media (max-width: 959px) { body.in-learn .tc-page .learn-layout .board-box { width: min(100%, max(220px, calc(100svh - 430px))); } }
+
+/* ---------------------------------------------------------------- phones */
+.fund-head { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.fund-back { align-self: flex-start; }
+@media (max-width: 959px) {
+  .fund-back { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; min-width: 40px; }
+  /* tabs stay on one line and scroll sideways instead of wrapping */
+  .fund-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; flex: none; }
+  .fund-tabs::-webkit-scrollbar { display: none; }
+  .fund-tabs .chip { flex: 1 0 auto; justify-content: center; min-height: 40px; cursor: pointer; }
+
+  /* A drill: the board stays put and only the panel under it scrolls. Every wrapper between the page and the board
+     layout has to pass the height down, or the panel is cut off with no way to scroll it. */
+  body.in-learn .page > .fund, body.in-learn .fund > .fund-body { flex: 1; min-height: 0; }
+  body.in-learn .fund { gap: 6px; }
+  body.in-learn .fund > * { flex: none; }
+  body.in-learn .fund > .fund-body { flex: 1; }
+  body.in-learn .fund-head { flex-direction: row; align-items: center; gap: 8px; }
+  body.in-learn .fund-back { align-self: center; justify-content: center; flex: none; }
+  body.in-learn .fund-back-text, body.in-learn .fund > p { display: none; }
+  body.in-learn .fund-title { flex: 1; min-width: 0; flex-wrap: nowrap; gap: 8px; }
+  body.in-learn .fund-title h2 { font-size: 1.05rem; line-height: 1.2; min-width: 0; }
+  body.in-learn .fund .learn-actions { flex-wrap: wrap; gap: 6px; }
+  body.in-learn .fund .learn-actions .btn { flex: 1 1 auto; }
+}
+@media (max-width: 959px) and (orientation: portrait) {
+  /* board sized from the screen height, so the lesson text always has real room under it */
+  body.in-learn .fund .fund-layout .board-box { width: min(100%, max(200px, 44svh)); }
+}
+@media (max-width: 959px) and (orientation: landscape) and (max-height: 560px) {
+  body.in-learn .fund-tabs .chip { min-height: 32px; }
+  body.in-learn .fund .fund-layout .board-box { width: min(100%, calc(100svh - 110px)); margin-inline: auto; }
+}
