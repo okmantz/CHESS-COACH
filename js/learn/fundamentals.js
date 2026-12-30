@@ -13,6 +13,7 @@ import { withTimeout, fallbackMove } from '../safeengine.js';
 import { legalTargetsFor, checkSquare, gameOverReason, engineSafe } from '../chessutil.js';
 import { coachPanel } from '../coachpanel.js';
 import { playForMove } from '../sound.js';
+import { isPhone, revealBelow } from '../playout.js';
 import { UNITS, CONCEPTS, PLAYLIST, conceptById, unitById, conceptsOf, kindOf } from '../data/fundamentals.js';
 import { FUND_BANK } from '../data/fundbank.js';
 import * as F from '../fundcoach.js';
@@ -31,7 +32,9 @@ const DISCLAIMER = 'The lessons and positions here are written for this app arou
 export function fundamentalsPage(root, ctx, id) {
   let dead = false;
   let teardown = () => {};
-  const clean = () => { try { teardown(); } catch (e) { console.warn(e); } teardown = () => {}; };
+  // 'in-learn' locks page scrolling (css/stable.css), so it is only on while a board is on screen: layout() adds it,
+  // clean() removes it, and lessons, test intros and results scroll like any other page.
+  const clean = () => { try { teardown(); } catch (e) { console.warn(e); } teardown = () => {}; document.body.classList.remove('in-learn'); };
   const view = h('div.fund');
   root.append(view);
   const state = () => store.get();
@@ -43,7 +46,7 @@ export function fundamentalsPage(root, ctx, id) {
   else if (id === 'placement') placementPage();
   else ctx.navigate(BASE);
 
-  return () => { dead = true; clean(); document.body.classList.remove('in-learn'); };
+  return () => { dead = true; clean(); };
 
   /* ================================================================ overview screens */
 
@@ -116,12 +119,12 @@ export function fundamentalsPage(root, ctx, id) {
     const tabsEl = h('div.fund-tabs', { role: 'tablist' });
     const body = h('div.fund-body');
     view.replaceChildren(
-      h('a.small', { href: `${BASE}/${unit.id}` }, `← Unit ${unit.n}: ${unit.name}`),
-      h('div.row.between', h('h2.m0', c.name), h('span.fund-badge-slot', badge(c.id))), tabsEl, body);
+      h('div.fund-head',
+        h('a.small.fund-back', { href: `${BASE}/${unit.id}`, 'aria-label': `Back to unit ${unit.n}: ${unit.name}` }, h('span', '←'), h('span.fund-back-text', ` Unit ${unit.n}: ${unit.name}`)),
+        h('div.row.between.fund-title', h('h2.m0', c.name), h('span.fund-badge-slot', badge(c.id)))), tabsEl, body);
     const show = (k) => {
       if (dead) return;
       clean(); stage = k;
-      document.body.classList.toggle('in-learn', k !== 'learn');
       tabsEl.replaceChildren(...STAGES.map(([id2, name]) => h('button.chip', { type: 'button', role: 'tab', class: id2 === k ? 'active' : '', 'aria-selected': String(id2 === k), onclick: () => show(id2) }, name)));
       view.querySelector('.fund-badge-slot').replaceChildren(badge(c.id));
       body.replaceChildren();
@@ -131,6 +134,9 @@ export function fundamentalsPage(root, ctx, id) {
       else if (k === 'practice') practice();
       else if (k === 'test') test();
       else apply();
+      // on a narrow phone the tab strip scrolls sideways: keep the current tab on screen
+      const on = tabsEl.querySelector('.active');
+      if (on) tabsEl.scrollLeft = on.offsetLeft - tabsEl.offsetLeft - (tabsEl.clientWidth - on.offsetWidth) / 2;
     };
 
     function lesson() {
@@ -153,10 +159,11 @@ export function fundamentalsPage(root, ctx, id) {
         const reveal = () => {
           out.replaceChildren(...solutionView(board, c, item));
           btn.classList.add('hidden');
+          revealBelow(out);
         };
         const btn = h('button.btn.primary', { type: 'button', onclick: reveal }, 'Show the thinking');
-        side.append(h('div.card', h('b', 'Worked example'), h('p', promptFor(c, item)), h('p.small.muted', 'Run the routine yourself first:'), h('ol.fund-steps.small', c.steps.map((x) => h('li', x))),
-          h('div.row.tight', btn, h('button.btn', { type: 'button', onclick: () => { i = (i + 1) % Math.min(items.length, 6); draw(); } }, 'Another example'), h('button.btn', { type: 'button', onclick: () => show('practice') }, 'Practice'))), out);
+        side.append(h('div.card', h('b', 'Worked example'), h('p', promptFor(c, item)), h('p.small.muted', 'Run the routine yourself first:'), h('ol.fund-steps.small', c.steps.map((x) => h('li', x)))), out,
+          h('div.row.tight.fund-actions.learn-actions', btn, h('button.btn', { type: 'button', onclick: () => { i = (i + 1) % Math.min(items.length, 6); draw(); } }, 'Another example'), h('button.btn', { type: 'button', onclick: () => show('practice') }, 'Practice')));
         teardown = () => board.destroy();
       };
       draw();
@@ -205,7 +212,6 @@ export function fundamentalsPage(root, ctx, id) {
   /* ================================================================ mixed sets */
 
   function smartPage() {
-    document.body.classList.add('in-learn');
     const s = state();
     const body = h('div.fund-body');
     view.replaceChildren(h('a.small', { href: BASE }, '← Fundamentals'), h('h2.m0', 'Smart practice'), h('p.small.muted', 'A mix weighted towards what your games and drills show you need most.'), body);
@@ -231,7 +237,7 @@ export function fundamentalsPage(root, ctx, id) {
     view.replaceChildren(h('a.small', { href: BASE }, '← Fundamentals'), h('h2.m0', 'Placement check'), body);
     body.append(h('div.card', h('p', `One position for each of the ${CONCEPTS.length} skills, no hints. It takes about 15 minutes and you can stop whenever you like: every answer is saved.`),
       h('button.btn.primary', { type: 'button', onclick: () => {
-        document.body.classList.add('in-learn'); body.replaceChildren();
+        body.replaceChildren();
         const set = CONCEPTS.map((c) => ({ concept: c, item: P.pickPositions(state(), c.id, bank(c.id), 1, { test: true })[0] })).filter((x) => x.item);
         runSet(body, set, { mode: 'placement', title: 'Placement', showName: true, done: (res) => summary(body, res, [['See my plan', () => ctx.navigate(BASE), true]], 'The course home now starts from your weak spots.') });
       } }, 'Start')));
@@ -243,6 +249,8 @@ export function fundamentalsPage(root, ctx, id) {
     const boardEl = h('div.board-box', { dataset: { fen } });
     const side = h('div.side-col');
     host.append(h('div.game-layout.learn-layout.fund-layout', h('div.board-col', boardEl), side));
+    document.body.classList.add('in-learn');
+    window.scrollTo(0, 0);
     const board = new Board(boardEl, { orientation: fen.split(' ')[1], coords: true, legalDots: true, interactive: false });
     board.setPosition(fen, { animate: false, check: checkSquare(new Chess(fen)) });
     return { board, side, concept: c };
@@ -313,7 +321,7 @@ export function fundamentalsPage(root, ctx, id) {
         save(concept, item, clean1, o.mode);
       };
       const fb = h('div.fund-fb', { 'aria-live': 'polite' });
-      const actions = h('div.row.tight.fund-actions');
+      const actions = h('div.row.tight.fund-actions.learn-actions');
       const nextBtn = () => h('button.btn.primary', { type: 'button', onclick: () => { i++; next(); } }, i + 1 >= set.length ? 'Finish' : 'Next', icon('right', 16));
       side.append(h('div.card', head, progress(i / set.length, { height: 4 }),
         o.showName ? h('p.xs.muted.m0', concept.name) : null,
@@ -329,10 +337,10 @@ export function fundamentalsPage(root, ctx, id) {
         if (panel) return;
         board.clearOverlays(); board.setSquareMode(null);
         const slot = h('div');
-        side.append(slot);
+        side.insertBefore(slot, actions);   // the buttons stay last, so they stay pinned to the bottom
         fb.classList.add('hidden');
         panel = coachPanel({ ctx, board, host: slot, startFen: fen, moves: [], side: fen.split(' ')[1], title: 'Argue it out', onClose: () => { panel = null; slot.remove(); fb.classList.remove('hidden'); board.clearOverlays(); board.setPosition(item.f, { animate: false }); board.setInteractive(false); } });
-        slot.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        if (isPhone()) revealBelow(slot); else slot.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       }
 
       /* ---- tap the squares ---- */
@@ -360,6 +368,7 @@ export function fundamentalsPage(root, ctx, id) {
             reveal ? null : h('button.btn', { type: 'button', onclick: () => { fb.replaceChildren(); paint(); arm(); buttons(); } }, 'Try again'),
             reveal ? null : h('button.btn', { type: 'button', onclick: () => { actions.replaceChildren(nextBtn()); fb.replaceChildren(...solutionView(board, concept, item)); } }, 'Show answer'),
             nextBtn()].filter(Boolean));
+          revealBelow(fb);
         };
         const buttons = () => actions.replaceChildren(h('button.btn.primary', { type: 'button', onclick: check }, 'Check'), count,
           strict ? null : h('button.btn', { type: 'button', onclick: () => { hinted = true; fb.replaceChildren(h('div.say.warn', h('b', 'Hint: '), `There ${T.answers(item.f).length === 1 ? 'is 1 square' : `are ${T.answers(item.f).length} squares`} to find. ${concept.steps[0]}`)); } }, icon('bulb', 14), 'Hint'));
@@ -379,6 +388,7 @@ export function fundamentalsPage(root, ctx, id) {
           fb.replaceChildren(h(`div.say.${op.correct ? 'good' : 'bad'}`, h('b', op.correct ? 'Correct. ' : `Not quite. The answer is "${good.label}". `), op.why),
             op.correct || op.why === good.why ? null : h('p', good.why), h('div.say', h('b', 'Habit: '), concept.habit));
           actions.replaceChildren(h('button.btn', { type: 'button', onclick: () => explore(item.f) }, 'Play it through'), nextBtn());
+          revealBelow(fb);
         } }, op.label)));
         actions.replaceChildren();
         side.insertBefore(opts, fb);
@@ -428,6 +438,7 @@ export function fundamentalsPage(root, ctx, id) {
           buttons.push(nextBtn());
           actions.replaceChildren(...buttons);
           fb.replaceChildren(...feedbackView(board, item.f, uci, x, strict || x.ok));
+          revealBelow(fb);
         }
         ready();
       }
@@ -492,7 +503,7 @@ export function fundamentalsPage(root, ctx, id) {
     const fb = h('div.fund-fb', { 'aria-live': 'polite' });
     const status = h('span.small.muted');
     const check = h('p.small.m0');
-    const actions = h('div.row.tight', h('button.btn', { type: 'button', onclick: again }, 'New position'));
+    const actions = h('div.row.tight.fund-actions.learn-actions', h('button.btn', { type: 'button', onclick: again }, 'New position'));
     side.append(h('div.card', h('b', `Play ${TARGET} moves as ${F.SIDE[me]}`), status, h('p.small', h('b', 'Focus: '), c.habit), check), fb, actions);
     teardown = () => { stopped = true; if (panel) panel.close(true); board.destroy(); };
     const live = () => !dead && !stopped && fb.isConnected;
@@ -535,6 +546,7 @@ export function fundamentalsPage(root, ctx, id) {
         sound ? null : h('button.btn', { type: 'button', onclick: () => reply() }, 'Play on'),
         h('button.btn', { type: 'button', onclick: again }, 'New position')].filter(Boolean));
       refresh();
+      revealBelow(fb);
       if (sound) reply();
 
       async function reply() {
